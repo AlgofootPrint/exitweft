@@ -1,0 +1,26 @@
+{
+  "name": "exitweft",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --test --test-isolation=none tests/engine.test.mjs",
+    "test:browser": "node tests/browser.mjs",
+    "test:accessibility": "node tests/accessibility.mjs",
+    "test:live": "node tests/live.mjs",
+    "check:release": "node scripts/check-release.mjs"
+  },
+  "dependencies": {
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.10.2",
+    "playwright": "1.58.2",
+    "prettier": "3.6.2",
+    "vite": "8.0.11"
+  }
+}
