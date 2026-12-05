@@ -38,6 +38,7 @@ import { fetchPhoenixBook, fetchPhoenixMarkets, verifyPhoenixMarketOnchain } fro
 import { VenuePanel, VenueSummary } from "./VenuePanel.jsx";
 import { CapacityMonitor } from "./CapacityMonitor.jsx";
 import { WalletCheck } from "./WalletCheck.jsx";
+import { CompareVenues } from "./CompareVenues.jsx";
 import {
   Badge,
   Button,
@@ -53,6 +54,7 @@ import {
 } from "./ui.jsx";
 import LiquidMetalShader from "@/components/ui/liquid-metal-shader";
 import { CoverageNumber, usePathTween, WeftGauge } from "./motion.jsx";
+import { breakingPoint, largestFullSlice } from "./analysis.js";
 import "./app.css";
 
 // Sub-dollar values keep 4 significant digits so long-tail prices stay distinct.
@@ -72,56 +74,6 @@ const niceStep = (x) => {
   const f = x / p;
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
 };
-// Largest whole-percent reduction that fully fills inside the price limit and
-// passes the published order checks, found by binary search on the same engine.
-function largestFullSlice(input, book, version) {
-  const fills = (closePct) => {
-    try {
-      const r = rehearse({ ...input, closePct }, book, version);
-      return r.exit.complete && r.status !== "unorderable" ? r : null;
-    } catch {
-      return null;
-    }
-  };
-  if (!fills(1)) return null;
-  let lo = 1,
-    hi = 100;
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    if (fills(mid)) lo = mid;
-    else hi = mid - 1;
-  }
-  const r = fills(lo);
-  return { pct: lo, quantity: r.exit.requested, slices: Math.ceil(100 / lo) };
-}
-
-// Smallest adverse price move (0–50%) at which the model margin breaks for
-// this position and liquidity scenario, found by binary search.
-function breakingPoint(input, book, version) {
-  const breaks = (shockPct) => {
-    try {
-      return rehearse({ ...input, shockPct }, book, version).status === "breached";
-    } catch {
-      return false;
-    }
-  };
-  if (breaks(0)) return { pct: 0 };
-  if (!breaks(50)) return null;
-  let lo = 0,
-    hi = 50;
-  while (hi - lo > 0.05) {
-    const mid = (lo + hi) / 2;
-    if (breaks(mid)) hi = mid;
-    else lo = mid;
-  }
-  return { pct: Math.round(hi * 10) / 10 };
-}
-
-// Maintenance ratio (%) from venue rules: share of initial margin / max leverage.
-const venueMaintenancePct = (v) => ((v.maintenanceFactor ?? 0.5) * 100) / v.maxLeverage;
-const fetchVenueBook = (exchange, symbol, account) =>
-  exchange === "phoenix" ? fetchPhoenixBook(symbol) : fetchBook(symbol, undefined, account);
-
 const kfmt = (n) => (Math.abs(n) >= 1000 ? `${num(n / 1000, 1)}k` : num(n, 0));
 const storageKey = "exitweft.rehearsals.v1";
 
@@ -974,6 +926,7 @@ function App() {
     { id: "depth", label: "Order book" },
     { id: "max-slice", label: "Largest slice", tab: "trims" },
     { id: "details", label: "Exit guard", tab: "live", spy: "live" },
+    { id: "compare-title", label: "Compare venues", tab: "compare" },
     { id: "wallet-check", label: "Collateral check", tab: "trims" },
     { id: "venue-check", label: "Venue check", tab: "venue", venueOnly: true },
   ];
@@ -1012,7 +965,7 @@ function App() {
     const update = () => {
       if (Date.now() < jumpLockRef.current) return;
       const targets = JUMPS.map((j) => j.id)
-        .filter((id) => id !== "details" || detailTab === "live")
+        .filter((id) => (id !== "details" || detailTab === "live") && (id !== "compare-title" || detailTab === "compare"))
         .map((id) => ({ id, el: document.getElementById(id) }))
         .filter(({ el }) => el && el.offsetParent !== null)
         .map(({ id, el }) => ({ id, top: el.getBoundingClientRect().top }))
@@ -1866,6 +1819,7 @@ function App() {
                         <TabsList aria-label="Rehearsal details">
                           <TabsTrigger value="trims" aria-label="Trim options"><span className="sm:hidden">Trims</span><span className="hidden sm:inline">Trim options</span></TabsTrigger>
                           <TabsTrigger value="live" aria-label="Exit guard"><span className="sm:hidden">Guard</span><span className="hidden sm:inline">Exit guard</span></TabsTrigger>
+                          <TabsTrigger value="compare" aria-label="Compare venues"><span className="sm:hidden">Compare</span><span className="hidden sm:inline">Compare venues</span></TabsTrigger>
                           {result.venue && <TabsTrigger value="venue" aria-label="Venue check"><span className="sm:hidden">Venue</span><span className="hidden sm:inline">Venue check</span></TabsTrigger>}
                         </TabsList>
 
@@ -2005,6 +1959,10 @@ function App() {
                               trimLabel={input.closePct === 100 ? "a full close" : `a ${input.closePct}% trim`}
                             />
                           </section>
+                        </TabsContent>
+
+                        <TabsContent value="compare" className="mt-5">
+                          <CompareVenues input={input} onUseVenue={(id) => switchExchange(id)} />
                         </TabsContent>
 
                         <TabsContent value="live" className="mt-5">
