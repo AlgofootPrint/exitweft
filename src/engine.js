@@ -1,5 +1,19 @@
-export const ENGINE_VERSION = "exitweft/1.0";
+import {
+  rehearse as rehearseV1,
+  validateInput as validateInputV1,
+  validateBook as validateBookV1,
+} from "./legacy-engine.js";
+import {
+  validateVenue,
+  venueIsStale,
+  rehearseVenue,
+  finiteDecimal,
+} from "./venue.js";
+export const ENGINE_VERSION = "exitweft/2.0";
+// Markets with a labeled synthetic fixture. Live data supports any Pacifica perp.
 export const MARKETS = ["SOL", "BTC", "ETH"];
+export const isVenueSymbol = (symbol) =>
+  typeof symbol === "string" && /^[A-Za-z0-9][A-Za-z0-9-]{0,15}$/.test(symbol);
 export const MAX_AGE_MS = 30_000;
 
 function number(value, name, min, max) {
@@ -50,11 +64,12 @@ export function validatePublicAddress(address) {
 export function validateInput(input) {
   if (!input || typeof input !== "object")
     throw new Error("Position and scenario are required.");
-  if (!MARKETS.includes(input.symbol))
-    throw new Error("Supported markets: SOL, BTC, ETH.");
+  if (!isVenueSymbol(input.symbol))
+    throw new Error("Choose a valid Pacifica market.");
   if (!["long", "short"].includes(input.side))
     throw new Error("Position side must be long or short.");
   if (
+    input.riskMode !== "venue" &&
     typeof input.targetPct === "number" &&
     typeof input.maintenancePct === "number" &&
     input.targetPct <= input.maintenancePct
@@ -62,6 +77,40 @@ export function validateInput(input) {
     throw new Error(
       "Target equity ratio must be above the maintenance assumption.",
     );
+  }
+  const riskMode = input.riskMode ?? "scenario";
+  if (!["scenario", "venue", "custom"].includes(riskMode))
+    throw new Error("Unknown risk parameter mode.");
+  const collateralPolicy = input.collateralPolicy ?? "retain";
+  if (!["retain", "proportional"].includes(collateralPolicy))
+    throw new Error("Unknown collateral scenario.");
+  if (!Number.isInteger(input.fundingHours ?? 0))
+    throw new Error(
+      "Funding horizon must be a whole number of hourly payments.",
+    );
+  let venuePosition = null;
+  if (input.venuePosition != null) {
+    const p = input.venuePosition;
+    if (!isVenueSymbol(p.symbol) || !["long", "short"].includes(p.side))
+      throw new Error("Invalid position reference.");
+    venuePosition = {
+      symbol: p.symbol,
+      side: p.side,
+      quantity: number(p.quantity, "Reference size", 0.000001, 1e8),
+      entry: number(p.entry, "Reference entry", 0.000001, 1e7),
+      collateral: number(p.collateral, "Reference margin", 0, 1e10),
+      liquidationPrice:
+        p.liquidationPrice === null
+          ? null
+          : number(
+              p.liquidationPrice,
+              "Reported liquidation price",
+              -1e10,
+              1e10,
+            ),
+      fundingPaid: number(p.fundingPaid, "Settled funding", -1e10, 1e10),
+      capturedAt: number(p.capturedAt, "Position capture time", 1, 1e14),
+    };
   }
   return {
     symbol: input.symbol,
@@ -81,14 +130,27 @@ export function validateInput(input) {
       50,
     ),
     targetPct: number(input.targetPct, "Target equity ratio", 1, 100),
+    riskMode,
+    collateralPolicy,
+    fundingHours: number(input.fundingHours ?? 0, "Funding horizon", 0, 24),
+    venuePosition,
   };
 }
 
 export function validateBook(book) {
-  if (!book || !MARKETS.includes(book.symbol))
+  if (!book || !isVenueSymbol(book.symbol))
     throw new Error("Invalid order-book market.");
+  if (book.source === "synthetic" && !MARKETS.includes(book.symbol))
+    throw new Error("Synthetic fixtures exist only for SOL, BTC and ETH.");
   if (!["synthetic", "pacifica"].includes(book.source))
     throw new Error("Unknown data source.");
+  if (book.venue != null && book.source !== "pacifica")
+    throw new Error("Venue rules require a Pacifica snapshot source.");
+  if (
+    book.venue != null &&
+    Math.abs(book.timestamp - book.venue.priceTimestamp) > 5000
+  )
+    throw new Error("Book and mark snapshots are more than 5 seconds apart.");
   const parseLevels = (levels, name) => {
     if (!Array.isArray(levels) || levels.length > 100)
       throw new Error(`Invalid ${name} levels.`);
@@ -110,6 +172,9 @@ export function validateBook(book) {
     fetchedAt: number(book.fetchedAt, "Fetch timestamp", 1, 1e14),
     bids,
     asks,
+    ...(book.venue != null
+      ? { venue: validateVenue(book.venue, book.symbol) }
+      : {}),
   };
 }
 
@@ -146,13 +211,21 @@ export function parsePacificaBook(payload, symbol, now = Date.now()) {
 export function isStale(book, now = Date.now()) {
   return (
     book.source === "pacifica" &&
-    (now - book.timestamp > MAX_AGE_MS || book.timestamp > now + 5000)
+    (now - book.timestamp > MAX_AGE_MS ||
+      book.timestamp > now + 5000 ||
+      (book.venue ? venueIsStale(book.venue, now) : false))
   );
 }
 
 export function defaultInput(symbol = "SOL", mid) {
   const price = mid || { SOL: 148.32, BTC: 96000, ETH: 3400 }[symbol];
-  const quantity = { SOL: 1200, BTC: 2, ETH: 50 }[symbol];
+  if (!(price > 0))
+    throw new Error("A live mark is required to start a sample in this market.");
+  // Fixture markets keep their documented sample; others start near $50k notional.
+  const quantity =
+    !mid && { SOL: 1200, BTC: 2, ETH: 50 }[symbol]
+      ? { SOL: 1200, BTC: 2, ETH: 50 }[symbol]
+      : { SOL: 1200, BTC: 2, ETH: 50 }[symbol] ?? Number((50000 / price).toPrecision(3));
   return {
     symbol,
     side: "long",
@@ -166,6 +239,10 @@ export function defaultInput(symbol = "SOL", mid) {
     feeBps: 4,
     maintenancePct: 2.5,
     targetPct: 12,
+    riskMode: "scenario",
+    fundingHours: 0,
+    collateralPolicy: "retain",
+    venuePosition: null,
   };
 }
 
@@ -248,11 +325,19 @@ export function walkBook(levels, requested, reference, side, slippageBps) {
   };
 }
 
-export function rehearse(rawInput, rawBook) {
+export function rehearse(rawInput, rawBook, version = ENGINE_VERSION) {
+  if (version === "exitweft/1.0") return rehearseV1(rawInput, rawBook);
+  if (version !== ENGINE_VERSION)
+    throw new Error("Unsupported rehearsal engine version.");
   const input = validateInput(rawInput),
     book = validateBook(rawBook);
   if (input.symbol !== book.symbol)
     throw new Error("Position and order-book markets do not match.");
+  if (book.venue) return rehearseVenue(input, book);
+  if (input.riskMode === "venue" || input.fundingHours > 0)
+    throw new Error(
+      "Refresh complete venue data before using venue rules or projected funding.",
+    );
   const sign = input.side === "long" ? 1 : -1;
   const mid = (book.bids[0].price + book.asks[0].price) / 2;
   const factor = 1 - (sign * input.shockPct) / 100;
@@ -325,20 +410,19 @@ export function rehearse(rawInput, rawBook) {
     buffer,
     equityRatio,
     topUp,
-    status: breachedBefore
-      ? "breached"
-      : !exit.complete
-        ? "partial"
-        : buffer <= 0
-          ? "breached"
+    status:
+      breachedBefore || equityAfter < 0 || (remaining > 0 && buffer <= 0)
+        ? "breached"
+        : !exit.complete
+          ? "partial"
           : "fillable",
   };
 }
 
-export function compareReductions(input, book) {
+export function compareReductions(input, book, version = ENGINE_VERSION) {
   return [25, 50, 75, 100].map((closePct) => ({
     closePct,
-    result: rehearse({ ...input, closePct }, book),
+    result: rehearse({ ...input, closePct }, book, version),
   }));
 }
 
@@ -384,7 +468,10 @@ export async function createReceipt(
 }
 
 export async function verifyReceipt(receipt) {
-  if (!receipt || receipt.payload?.engine !== ENGINE_VERSION)
+  if (
+    !receipt ||
+    ![ENGINE_VERSION, "exitweft/1.0"].includes(receipt.payload?.engine)
+  )
     throw new Error("Unsupported rehearsal engine version.");
   if (
     typeof receipt.sha256 !== "string" ||
@@ -397,17 +484,26 @@ export async function verifyReceipt(receipt) {
     throw new Error("Integrity mismatch. This rehearsal was changed.");
   const { payload } = receipt;
   number(payload.createdAt, "Receipt time", 1, 1e14);
-  const input = validateInput(payload.input),
-    book = validateBook(payload.book);
-  const result = rehearse(input, book);
-  return { input, book, result, sha256: receipt.sha256 };
+  const legacy = payload.engine === "exitweft/1.0";
+  const input = legacy
+      ? validateInputV1(payload.input)
+      : validateInput(payload.input),
+    book = legacy ? validateBookV1(payload.book) : validateBook(payload.book);
+  const result = legacy ? rehearseV1(input, book) : rehearse(input, book);
+  return {
+    input: legacy ? validateInput(input) : input,
+    book,
+    result,
+    sha256: receipt.sha256,
+    engine: payload.engine,
+  };
 }
 
 export function parseIsolatedPositions(payload) {
   if (!payload?.success || !Array.isArray(payload.data))
     throw new Error("Invalid position response.");
   return payload.data
-    .filter((p) => p.isolated === true && MARKETS.includes(p.symbol))
+    .filter((p) => p.isolated === true && isVenueSymbol(p.symbol))
     .map((p) => {
       if (!["bid", "ask"].includes(p.side))
         throw new Error("Unsupported position side.");
@@ -436,6 +532,16 @@ export function parseIsolatedPositions(payload) {
           1e10,
         ),
         funding,
+        liquidationPrice:
+          p.liquidation_price == null
+            ? null
+            : finiteDecimal(
+                p.liquidation_price,
+                "reported liquidation price",
+                -1e10,
+                1e10,
+              ),
+        capturedAt: Date.now(),
       };
     });
 }

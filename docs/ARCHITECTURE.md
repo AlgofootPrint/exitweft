@@ -2,19 +2,21 @@
 
 ```mermaid
 flowchart LR
-  A[Manual position or synthetic fixture] --> C[Validated model inputs]
-  B[Pacifica public REST] --> V[Schema and freshness checks]
-  V --> C
-  C --> D[Pure stress and depth walk]
-  D --> E[Partial fills and residual risk]
-  E --> F[Reduction comparison]
-  C --> G[Canonical payload and SHA-256]
-  G --> H[Browser storage or JSON export]
-  H --> I[Validate hash and recompute]
+ A[Manual fixture or public isolated position] --> V[Validated inputs]
+ B[Public book + prices + specifications + account fee] --> S[Atomic snapshot checks]
+ S --> V
+ V --> M[Versioned decimal venue model]
+ M --> R[Baseline reconciliation and stress outcomes]
+ R --> P[Comparisons and unsigned planning draft]
+ V --> H[Canonical payload and SHA-256]
+ H --> L[Local storage / JSON]
+ L --> C[Validate and replay pinned engine]
 ```
 
-The frontend owns ephemeral state. Model code has no network or storage side effects. API calls omit credentials and referrer and have a 12-second timeout. A monotonically increasing request identity prevents an old book response overwriting a newer market or fixture selection. The current snapshot remains visible during refresh and after errors; its source and age remain explicit. Live data older than 30 seconds blocks saving a new report.
+React/Vite frontend, no backend or secrets. `api.js` issues public GET requests with credential/referrer omission, no-store cache mode and a 12-second timeout. A required metadata failure prevents the complete upgrade. `venue.js` validates the venue snapshot, applies decimal grids, mark-based equity and baseline reconciliation. `engine.js` owns version 2 input/receipt contracts and explicit synthetic fallback; `legacy-engine.js` pins original version 1 replay.
 
-The app fetches only public market data and explicitly requested public positions. There is no wallet provider, private-key input, signing path or order submission. Public addresses reveal the account query to Pacifica; they are not persisted in rehearsal receipts. Browser-local storage can be deleted in the Saved rehearsals tab or browser settings. JSON receipt imports are limited to 100 KB, validate their digest and cannot inject HTML.
+Request identities protect refresh, position reload and receipt import from late responses overwriting newer selections. Public address input cannot change during its lookup; returned position choices are bound to the queried address. Market refresh preserves position inputs; explicit position reload refreshes them. Source age/provenance remains visible and stale/newly imported venue data cannot create a fresh report or draft without a real refresh.
 
-Hosting needs only static files from `dist/`. Configure a modern browser HTTPS origin and the content security policy in `public/_headers`. No runtime secrets or database are required. The source adapter currently supports one venue; adding another requires its own validated schema and disclosed model assumptions. Cross-margin support needs an account-wide venue risk adapter and is intentionally outside this model.
+The clipboard draft is hypothetical IOC intent without an account, signature or submission. There is no signing or order-placement code. Failed constraints, reference mismatch and modeled maintenance breach disable it. Risk flags do not certify venue acceptance or user safety.
+
+Saved JSON is capped at 100 KB and rendered as data. Addresses stay out of receipts; financial inputs and captured position references remain in them. Local storage keeps up to 8 reports. Static hosting serves `dist/`; deploy the supplied security headers in a modern HTTPS origin. Cross-margin, account-wide liquidation and authenticated onchain data require separate integrations and are not claimed.

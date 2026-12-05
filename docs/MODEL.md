@@ -1,45 +1,85 @@
 # Model specification
 
-Version: `exitweft/1.0`. Linear, single-market isolated position with USD collateral. All calculations use JavaScript IEEE-754 numbers; this tool does not produce settlement instructions or exact token accounting.
+Current engine: `exitweft/2.0`. Version 1 replay remains pinned to its original implementation. This is a single linear perpetual with isolated USD collateral. Grid and venue arithmetic use decimal.js at 40 significant digits; serialized outputs remain ordinary JSON numbers. No settlement instruction or execution guarantee is produced.
 
-Let `q` be positive base size, `s` be +1 for long or −1 for short, `e` entry price, `c` initial allocated collateral, `m` midpoint of best bid/ask, `h` adverse price move fraction, `d` removed-liquidity fraction, `r` requested reduction fraction, `f` fee rate, `a` maintenance assumption and `t` target equity ratio.
+## Reference prices and captured baseline
 
-```text
-stressed mark = m × (1 − s × h)
-stressed level price = original level price × (1 − s × h)
-stressed level size = original size × (1 − d)
-requested exit = q × r
-stressed equity = c + s × q × (stressed mark − e)
-```
+With a complete live snapshot, the venue mark values equity and maintenance. The independent book midpoint constrains execution. Synthetic fixtures retain their explicitly labeled midpoint-based scenario model.
 
-Long exits consume bids descending by price; short exits consume asks ascending. Stop at the requested quantity, slippage boundary or end of visible levels. The slippage boundary is relative to the **stressed midpoint**, so the initial half-spread counts toward it. Fills are fractional in this model; venue lot sizes are not applied.
+For positive base size `q`, side `s` (+1 long, -1 short), entry `e`, current allocated margin `c`, market maximum leverage `L`:
 
 ```text
-filled notional = sum(fill size × level price)
-average fill = filled notional / filled size, or null when nothing fills
-exit slippage = max(0, s × (stressed mark − average fill) × filled size)
-fees = filled notional × f
-equity after exit = stressed equity − exit slippage − fees
-remaining size = q − filled size
-remaining notional = remaining size × stressed mark
-maintenance = remaining notional × a
-model headroom = equity after exit − maintenance
-equity ratio = equity after exit / remaining notional
-extra collateral to target = max(0, remaining notional × t − equity after exit)
+maintenance fraction = 1 / (2 * L)
+current modeled equity = c + s * q * (mark - e)
+liquidation threshold = (e - s*c/q) / (1 - s/(2*L))
 ```
 
-Realization moves PnL between unrealized and realized components; it does not create equity. Therefore realized PnL is not added a second time. All collateral remains allocated to the residual position. A full close has no remaining maintenance and no meaningful residual equity ratio. A target ratio must exceed the maintenance assumption.
+This implements the [documented isolated formula](https://docs.pacifica.fi/trading-on-pacifica/liquidations). The imported reference comparison uses captured position fields and the venue's reported price. Allowed numerical difference is `max(0.000001, abs(reported)*1e-8)`. Edited position fields or custom risk rates stop claiming a match. A mismatch blocks draft copying. Nonpositive derived thresholds are shown as no positive threshold. Market refresh does not reread positions; explicit reload does.
 
-Before modeling an exit, compare stressed equity with maintenance on the full original quantity. If breached, the result explicitly warns that venue liquidation or other restrictions can preclude the assumed orderly exit. Values remain hypothetical scenario arithmetic.
+Imported margin is already adjusted for settled funding. Reported cumulative funding and realized PnL are not added/subtracted a second time. The [funding documentation](https://docs.pacifica.fi/trading-on-pacifica/funding-rates) states that isolated funding changes margin; the public baseline is also checked against the reported liquidation threshold.
 
-Liquidity removal is uniform and price-shifting preserves relative distances. Real books can gap, widen, refill, cancel unevenly and react to the order. Missing deeper liquidity is unknown; an unfilled unit means no modeled fill in the **visible levels within the limit**, not proof that the entire venue has no liquidity.
+## Stress and execution
 
-The depth budget is a sensitivity result for this model: if original visible capacity within the price limit is `k` and the requested exit is `x`, full coverage is lost above `100 × (1 − x/k)%` liquidity removal. If `k < x`, even the original visible levels are insufficient. This is not a forecast of cancellations.
+Let `h` be adverse price move, `d` removed-depth fraction, `r` reduction fraction:
 
-## Input and source validation
+```text
+factor = 1 - s*h
+stressed mark = mark * factor
+stressed midpoint = book midpoint * factor
+intent quantity = q*r
+order quantity = floor(intent quantity / lot size) * lot size
+```
 
-Reject nonfinite or out-of-range positions, unsupported symbols/sides, crossed/locked books, missing sides, malformed decimal fields and oversized level arrays. Normalize price order without mutating callers. Live source timestamps must be within 30 seconds and no more than 5 seconds ahead of local time. Device clock accuracy matters. The public positions adapter accepts only supported isolated positions and validates a public address decodes to 32 bytes; this is format validation, not proof of ownership.
+Shift every visible level by the factor, round bids down and asks up to ticks, and floor the retained level quantity after its uniform haircut to lots. A sell limit rounds up and a buy limit rounds down so quantization never widens the user's slippage cap. Consume the best eligible levels first without replenishment. Coverage uses the lot-sized order denominator; rounding dust is reported separately and remains exposed.
 
-## Replay contract
+Published USD minimum/maximum checks use both limit and stressed-mark notional conservatively. This dual valuation is a local conservative rule, not a verified copy of the venue's internal acceptance logic. A reduce-only subminimum exception is not assumed. Failing size/price bounds produces zero modeled fills and disables the draft. Orderbook reaction, queues, delay and deeper unseen liquidity remain unknown.
 
-The payload includes engine version, creation time, sanitized model inputs and the complete book snapshot. Canonical JSON recursively sorts object keys, preserves array order and serializes numeric values using JSON number rules. SHA-256 covers the canonical payload bytes. Verification checks the digest, validates the schema and recomputes with the pinned model version. Unsupported versions fail. Saved files contain no venue authentication and carry no author signature. Hash equality is integrity evidence only.
+## Equity, fees and allocation scenarios
+
+For `n` whole future hourly funding payments (0..24), estimated next-hour rate `u` held constant:
+
+```text
+projected funding debit = s * q * stressed mark * u * n
+stressed equity = c + s*q*(stressed mark - e) - projected funding debit
+fees = filled notional * active taker rate
+execution adjustment = s * filled quantity * (average fill - stressed mark)
+net equity after execution = stressed equity + execution adjustment - fees
+remaining quantity = q - filled quantity
+```
+
+Positive funding debits reduce equity; negative debits credit it. The shocked price is held constant for the selected funding-payment scenario. Realized PnL is not counted twice. Mark-to-fill adjustment can be favorable or unfavorable; the displayed book-slippage benchmark is separate.
+
+Post-close collateral allocation is not established by the available public baseline. Two explicit scenarios expose this uncertainty:
+
+```text
+retain: released equity = 0
+proportional: released equity = max(0, net equity * filled quantity / q)
+remaining allocated equity = net equity - released equity
+maintenance = remaining quantity * stressed mark * active maintenance fraction
+headroom = remaining allocated equity - maintenance
+extra collateral to target = max(0, remaining notional * target ratio - allocated equity)
+```
+
+Released plus remaining equity conserves net equity. A healthy full close releases net equity without falsely leaving execution costs as an isolated deficit. A genuine negative total-equity outcome remains a breach. Pre- or post-exit maintenance breaches take priority over partial-fill status and disable draft copying. Liquidation execution, fees charged by a liquidation engine, cross-margin and automatic collateral routing are not simulated.
+
+## Snapshot and replay contract
+
+Inputs reject nonfinite/out-of-range values and malformed decimals. Public addresses must decode to 32 bytes. Complete live snapshots include validated mark/oracle/funding, leverage, tick/lot, price/USD bounds and fee provenance. Relevant timestamps expire after 30 seconds and book/mark skew above 5 seconds is rejected. API failures preserve the labeled current snapshot.
+
+Version 2 receipt payloads contain normalized inputs and full venue snapshots, including position-reference data without the queried address. Canonical JSON sorts object keys and preserves array order; SHA-256 covers its UTF-8 bytes. Import validates digest and schema, then dispatches the pinned model version. Old version 1 reports retain their earlier assumptions/status behavior for historical reproduction and cannot be mistaken for current venue verification. Any digest can be freshly authored by anyone: integrity is not source authenticity or correctness.
+
+## Largest fully-filling single order
+
+For the current position, price shock, liquidity removal and slippage limit, Exitweft binary-searches whole-percent reductions (1–100%) with the same `rehearse` engine. The largest reduction whose exit fully fills and passes the published order checks is reported, with `ceil(100 / pct)` as the approximate number of orders for a full close. Multi-order estimates assume the book refills to the same visible depth between orders; that is stated in the UI and is not a prediction.
+
+## Breaking point
+
+Binary search on the adverse price move (0–50%, 0.05% resolution), holding every other input fixed, finds the smallest move at which the model status becomes `breached` (pre- or post-exit equity at or below the model maintenance threshold). The approximate price is the venue mark (or the fixture midpoint) moved by that percentage. It is a model threshold, not the venue's liquidation price; the venue check compares the reported liquidation price separately.
+
+## Onchain collateral check
+
+`src/solana.js` derives the address of the wallet’s USDC associated token account locally (standard program-derived address: owner, SPL Token program, USDC mint, under the Associated Token Account program) and sends two plain read-only JSON-RPC calls to Solana mainnet: `getBalance` for SOL and `getAccountInfo` (jsonParsed, commitment `confirmed`) for that USDC account. The parsed mint and owner must match, or the check fails closed; a missing account means 0 USDC. Indexed queries are avoided because browser-callable public RPCs block them. Endpoints: solana-rpc.publicnode.com, then api.mainnet-beta.solana.com as a fallback (the latter rejects browser-origin requests). Only the primary USDC account is counted; USDC held in other token accounts is not. It reports wallet SOL and USDC with the slot. These are wallet balances, not the Pacifica account; the address is disclosed to the public RPC provider. Nothing is signed.
+
+## Exit guard alerts
+
+While watching, alerts fire for a stale stream, visible capacity below the planned close, a ≥20% fall versus about 30 seconds earlier, a dip below plan within the last 10 seconds, and a live midpoint within 2% of (or past) the breaking-point price. Notifications are opt-in and rate-limited to one per 30 seconds.

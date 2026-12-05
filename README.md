@@ -2,22 +2,20 @@
 
 **Rehearse the exit.** A read-only stress desk for isolated perpetual positions on Pacifica, a Solana trading venue.
 
-A liquidation-price estimate does not tell you how much of your exit fits in the order book. Exitweft moves price against a position, removes visible liquidity, walks the remaining levels, and shows what remains exposed. Compare reductions and keep a replayable record of the inputs.
+A price does not show how much of an exit fits in the book. Exitweft shocks price and visible depth, applies order-size constraints, and compares remaining exposure and collateral scenarios. An imported position also gets a baseline check against the liquidation price reported by the venue.
 
-![Synthetic exit rehearsal showing the original and retained order-book depth, with 77% coverage of the requested exit.](submission/screenshots/liquidity-proof.png)
-
-Watch the local [90-second captioned walkthrough](submission/walkthrough.webm).
+![Exitweft rehearsal on the labeled synthetic fixture: 77% stressed exit coverage, verdict and order-book walk.](submission/screenshots/liquidity-proof.png)
 
 ## Run
 
-Requires Node.js 22.12+ or 24+ and npm. No API key, wallet or funded account is required.
+Requires Node.js 22.12+ or 24+ and npm. No API key, wallet signature or funded account is needed.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite. For a production build:
+Open Vite's printed local URL. Build and preview:
 
 ```sh
 npm test
@@ -25,52 +23,56 @@ npm run build
 npm run preview
 ```
 
-## Try the proof
+## Try the product
 
-1. Open the default **synthetic SOL fixture**: 1,200 SOL long, $148.32 entry, $22,248 allocated collateral, 50% reduction and a 6% adverse price move.
-2. Set **Liquidity removed** to **0%**. The requested 600 SOL exit fits in the visible book.
-3. Set it to **65%**. Only **462 SOL** fills: **77% coverage**, with **138 SOL** of the requested exit unfilled and **738 SOL** of the original position remaining.
-4. Compare 50%, 75% and full-close requests. They encounter the same depth ceiling. Adding collateral changes equity, but cannot create liquidity.
-5. Save or export a rehearsal, then import it to verify the hash and recompute. Change a field in the JSON without recomputing the hash to see rejection.
+- The default synthetic SOL fixture requests a 600 SOL reduction. At 0% depth removal it fits; at 65%, 462 SOL fills and 138 SOL of that request remains unfilled. These are illustrative fixture values, not live prices or trades.
+- Pick **any Pacifica perpetual** from the Market list (loaded live from Pacifica; SOL, BTC and ETH also have offline fixtures). Long-tail books such as memecoins and tokenized stocks are where exit depth matters most.
+- Choose **Import public position**, read a public Solana address and select an isolated position in any market. Cross-margin positions are excluded.
+- Open **Inspect venue check** for the captured reported liquidation price, recomputed formula, live mark and actual public-account taker fee. Matching is a numerical capture-time check, not source authentication or a forecast. Use **Reload imported position** to reread position data; a market refresh alone preserves the position inputs.
+- Adjust price, depth and reduction. Live calculations use the mark for risk, the midpoint for execution, published maintenance and decimal tick/lot rounding. Small rounding remainders stay exposed rather than becoming fictional fills.
+- Under **Trim options**, read the **largest single order that fully fills** within your limit and the published order rules, and how many orders a full close needs; **Rehearse this slice** applies it. Closes above the venue's per-order maximum say so explicitly.
+- Read the **breaking point** under the verdict: the adverse move (and approximate price) at which the model margin breaks.
+- Use **Add collateral instead of exiting?** to read a wallet's USDC and SOL directly from Solana mainnet (public RPC, confirmed slot, read-only) and see whether it covers the extra collateral a trim needs.
+- Click **Play depth pull** to see the signature interaction: the live book is not altered; a clearly labeled hypothetical removes liquidity in stages and updates the modeled fill and residual. Reduced-motion settings are respected.
+- In **Exit guard**, opt in to **Watch live** for a Pacifica order-book stream. It also warns when the live price comes within 2% of your breaking point, and **Notify me** sends browser notifications while the tab is in the background. Exit capacity inside the selected slippage boundary is sampled locally every five seconds for up to 30 minutes. The page flags stale data, capacity below the planned close and a 20% deterioration against a recent sample. Exported reports carry captured books and can be integrity-checked and recomputed. Monitoring only runs while this page is open; a digest is not venue authentication and visible depth does not guarantee execution.
+- Inspect future funding and the two explicit equity-allocation scenarios. Post-close collateral release is not verified by the public baseline check. Select retained or proportional net-equity allocation and compare the effect.
+- Inspect the published order bounds. A copyable unsigned IOC draft contains planning fields only, with no account, signature or submission request. It is hypothetical intent, including any partial-fill outcome; other venue rules can still prevent acceptance or execution.
+- Save locally or export JSON, then import it to verify integrity and recompute. Version 2 receipts include the venue data and assumptions. Version 1 receipts retain their pinned original model and remain historical replays.
 
-These are deterministic fixture results, not current market prices or executed trades.
+## Data and model
 
-## What works
+Market refresh validates the public book, market specifications and mark/funding prices together. Imported accounts also supply their actual taker fee. A missing required response cannot become a partially upgraded snapshot. Live data expires after 30 seconds for new reports/drafts, and book/mark timestamps must be within 5 seconds. Requests omit credentials and bypass browser cache.
 
-- SOL, BTC and ETH long/short scenarios, with explicit position and risk assumptions.
-- Real public Pacifica order-book snapshots; stale data cannot create new reports after 30 seconds.
-- Read public supported **isolated** positions by a validated Solana address. Cross-margin and unsupported markets are excluded. Imported collateral needs review; funding is not separately applied.
-- Partial fills constrained by visible levels and slippage limit; fees charged only on filled notional.
-- Reduction comparisons based on actual modeled fills, residual exposure and an assumed equity-ratio target.
-- Up to eight browser-local rehearsals, JSON export, SHA-256 integrity verification and versioned replay.
-- Responsive mobile view, keyboard controls, native dialogs and reduced-motion support.
+Risk uses Pacifica's documented maintenance ratio derived from market maximum leverage. Settled funding is already reflected in imported isolated margin and is not deducted again. Future funding uses a user-selected whole number of hourly payments with the current next-hour estimate and stressed mark held constant; it is a scenario, not a funding forecast.
 
-The live button uses Pacifica’s [documented public order-book API](https://pacifica.gitbook.io/docs/api-documentation/api/rest-api/markets/get-orderbook). Position import uses the [public positions endpoint](https://pacifica.gitbook.io/docs/api-documentation/api/rest-api/account/get-positions). Venue availability, CORS and rate limits can affect refresh. Failures retain the previous clearly labeled snapshot.
+Visible liquidity receives a uniform haircut with no replenishment. Hypothetical prices round conservatively to ticks; quantities round down to lots. USD bounds are checked conservatively using both mark and limit notional. A reduce-only minimum-size exception has not been verified, so subminimum intents do not assume fills. A pre- or post-exit model maintenance breach overrides a partial-fill label and blocks draft copying.
 
-## Model boundaries
+The tool does not reproduce the complete venue risk engine, simulate liquidation execution, model cross-margin, account for latency or certify fills. It makes no profitability or account-safety claim. A receipt authenticates neither the venue nor the author; its hash only detects changes relative to that digest.
 
-This is a **scenario model**, not Pacifica’s liquidation engine or an execution guarantee. The reference price is the visible book midpoint, not an oracle. It assumes one linear perpetual, initial USD collateral, a uniform depth haircut, proportional price shift, fixed maintenance assumption, no replenishment and no market reaction. It omits cross-margin, funding accrual, liquidation fees, latency, tick/lot restrictions and risk tiers. If equity breaches the model maintenance threshold before the exit, an orderly exit cannot be assumed.
+See [model specification](docs/MODEL.md), [architecture](docs/ARCHITECTURE.md), [demo](submission/DEMO.md) and [submission draft](submission/PROJECT.md).
 
-A receipt proves that its payload matches its hash. It does **not** authenticate the venue, establish when an author actually obtained the data, or prove the scenario is likely. Anyone can author a new payload and hash. Historical replay is labeled and cannot become a new quote without refreshing data.
+Primary data documentation: [market specifications](https://docs.pacifica.fi/api-documentation/api/rest-api/markets/get-market-info), [prices](https://docs.pacifica.fi/api-documentation/api/rest-api/markets/get-prices), [account fees](https://docs.pacifica.fi/api-documentation/api/rest-api/account/get-account-info), [positions](https://docs.pacifica.fi/api-documentation/api/rest-api/account/get-positions), [isolated liquidation](https://docs.pacifica.fi/trading-on-pacifica/liquidations).
 
-## Tests
+## Verify
 
 ```sh
 npm test
 npm run build
 npx playwright install chromium
 npm run dev
-# In a second terminal:
+# In another terminal:
 npm run test:browser
-node tests/live.mjs
+npm run test:venue-browser
+npm run test:capacity-browser
+npm run test:accessibility
+npm run test:live
+npm run check:release
 ```
 
-Browser tests use controlled network responses for error/schema/empty states. `tests/live.mjs` makes an actual, unmodified venue request and reports failure honestly. Browser evidence defaults to ignored `test-results/`; override `EVIDENCE_DIR` if needed. Restricted Windows hosts can launch Chromium as a local helper and set `CDP_URL` to its loopback debugging endpoint. No browser installation is needed when a compatible cached browser already exists.
+`test:capacity-browser` intentionally connects to Pacifica's public REST and WebSocket endpoints; it is an integration check and needs network access. Other browser checks use controlled responses for edge cases.
 
-## Architecture and privacy
+Browser workflows use disclosed controlled responses for failure and edge cases. The live test makes actual unmodified public requests and reports failures honestly. Evidence defaults to ignored `test-results/`; override `EVIDENCE_DIR` as needed. Compatible existing browsers can be used through loopback `CDP_URL` on restricted hosts.
 
-React + Vite; pure deterministic calculation in `src/engine.js`; public-data adapter in `src/api.js`. No backend, custody, transaction signing, tracking or secrets. Only a manually entered public address is sent to Pacifica during import. Rehearsals stay in local storage until exported; exported JSON includes position inputs and depth, so review it before sharing.
+No backend, custody, transaction signing, tracking or runtime secrets. Public account queries go to Pacifica; the optional onchain collateral check sends the address you enter to a public Solana RPC (solana-rpc.publicnode.com, with api.mainnet-beta.solana.com as fallback). Account addresses are not included in rehearsal exports; position inputs and snapshots are, so inspect files before sharing. Up to 8 rehearsals remain in browser-local storage until deleted.
 
-See [MODEL.md](docs/MODEL.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md), [demo script](submission/DEMO.md) and [submission draft](submission/PROJECT.md).
-
-Built as a new hackathon project. No pre-existing application was extended. React, Vite, Playwright and audit tooling are third-party open-source components; original app source and SVG identity are created for this project. Font licenses and dependency acknowledgments are in [THIRD_PARTY.md](THIRD_PARTY.md). No user traction, production execution, onchain program deployment or verified profitability is claimed.
+This is a new hackathon application. Original code and identity were built for this project; licensed dependencies and fonts are acknowledged in [THIRD_PARTY.md](THIRD_PARTY.md). No user traction, custom onchain deployment, executed trade or verified profitability is claimed.

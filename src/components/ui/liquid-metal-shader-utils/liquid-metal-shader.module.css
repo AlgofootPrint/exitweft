@@ -1,0 +1,22 @@
+.root {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  /* CSS fallback, also shown before the first WebGL frame. */
+  background:
+    radial-gradient(120% 80% at 70% 10%, var(--liquid-metal-mid) 0%, transparent 55%),
+    radial-gradient(90% 70% at 15% 90%, var(--liquid-metal-highlight) -40%, transparent 50%),
+    var(--liquid-metal-base);
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.root[data-webgl="false"] .canvas {
+  display: none;
+}

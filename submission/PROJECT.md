@@ -1,24 +1,64 @@
 # Exitweft
 
-Tagline: Rehearse your perp exit before the liquidity leaves.
+Tagline: Rehearse your perp exit before liquidity leaves.
 
-## Submission description
+## The problem and who has it
 
-Exitweft is a read-only exit rehearsal for isolated perp traders on Solana. A liquidation-price display does not show whether the order book can absorb your exit during a shock. Exitweft combines an adverse price move with a loss of visible liquidity, walks actual bid or ask levels within a user-set limit, and shows partial fills, remaining exposure and modeled equity headroom.
+On Pacifica, a Solana perp venue, the price on screen is not the price you get when you exit size. Most of its 80 perpetual markets are long-tail books (memecoins, tokenized stocks, FX), where a few visible levels decide how much of a position can actually close. A trader usually discovers this only while exiting, during a sell-off, when the book has thinned.
 
-The demo has one concrete proof: a synthetic 600 SOL reduction fills completely against the original book, but only 462 SOL fills after 65% of visible liquidity is removed. Larger exit requests still hit the same depth ceiling. Users can compare reductions, save a browser-local rehearsal, export its full input/book payload and verify a deterministic replay. Tampered receipts fail integrity checks.
+Exitweft is for **Pacifica traders holding isolated positions**. It answers three questions before they need the answer:
 
-Real Pacifica public book snapshots and supported isolated positions can be read without a wallet signature. Live data expires after 30 seconds for new reports. Solana is the target trading ecosystem: this helps traders reason about exits on a Solana perp venue. The math is portable; the product does not claim a custom onchain program or execution guarantee.
+1. **How much of my exit fills** within my slippage limit if price moves against me and part of the book disappears?
+2. **What is the largest single order that fully fills**, and how many orders would a full close need?
+3. **How far can price move before my margin breaks**, and does my wallet hold enough USDC to add collateral instead of selling into a thin book?
 
-Built during the hackathon: original application, depth/risk model, API adapters, freshness and integrity checks, responsive interface, visual identity, tests and documentation. Third-party components are React, Vite, Playwright, audit/development tools and OFL fonts. This is a new project, with no prior app features submitted as new work.
+Measured on live public data on 5 Dec 2026, for hypothetical positions (not user positions):
+- A **$50k FARTCOIN long** filled about 44% within 80 bps under a −6% move with 65% of visible depth removed. The largest fully-filling single order was 21% of the position (about 5 orders).
+- A **50,000 SOL long** was above Pacifica's $1M per-order maximum. One $970k slice filled 7.6%; the largest fully-filling order was 4% (about 25 orders).
 
-Current limitations: single-market isolated model, uniform depth haircut, midpoint reference, no funding/cross-margin/tiered liquidation rules, no real orders, no claimed users or trading volume. This submission targets the main track; it does not claim the PREDICT pm-AMM bounty.
+## What it does, end to end
 
-## Submission fields to complete
+- **Any Pacifica perp.** The live market list loads from Pacifica. SOL, BTC and ETH also have labeled offline fixtures.
+- **Import a public isolated position by Solana address** (no wallet connection), or enter one.
+- **Stress price and liquidity together.** The rehearsal walks the remaining visible bid/ask levels and reports the fill, average price, unfilled size, slippage and fees.
+- **Largest single order that fully fills,** found by searching the same engine against the published order-size rules. A one-click "Rehearse this slice" applies it. Closes above the venue's per-order maximum say how many orders they need.
+- **Breaking point:** the adverse move, and approximate price, at which the model margin breaks for this position.
+- **Exit guard (live):** an opt-in Pacifica book WebSocket monitor. It records local history and alerts when visible capacity falls below the planned close, deteriorates quickly, or price comes within 2% of the breaking point. Optional browser notifications work while the tab is in the background.
+- **Onchain collateral check (Solana RPC, read-only):** derives the wallet’s USDC associated token account locally and reads it, with SOL, directly from Solana mainnet (verified mint and owner), at a confirmed slot. It shows whether the wallet could cover the extra collateral a trim needs, and pay transaction fees.
+- **Venue check:** recomputes the isolated liquidation price against the reported value, applies tick/lot rounding and published order bounds, and produces an unsigned IOC planning draft (never sent).
+- **Save, export and replay:** versioned receipts with SHA-256 integrity. Replays recompute with the pinned engine version.
+- **A plain-language glossary** for every term.
+- **A sticky jump bar** goes straight to the verdict, stress controls, order book, largest slice, Exit guard, collateral check and venue check.
 
-- Public GitHub, live demo or video URL: add a verified accessible link after authorized publication.
-- Builder identity, registration and team invitation: complete in the official account.
-- Verify one submission per team and event eligibility.
-- Deadline: December 8, 2026 at 16:00 Eastern (21:00 UTC, 22:00 Lagos), from the [official event page](https://hackathons.solana.com/hackathons/perps-and-prediction-markets).
+Nothing is signed or submitted. Fixtures, controlled test responses and live public data are labelled distinctly.
 
-This file is prepared copy. Registration and project submission have not been performed.
+## Why it belongs on Solana
+
+Pacifica matches orders off-chain and settles deposits and withdrawals through an audited Solana program. Exitweft uses both sides:
+
+- **The venue's books, rules and positions**, through Pacifica's public API. Positions are looked up by Solana address.
+- **The chain itself, through Solana RPC**, to verify the wallet's actual USDC and SOL at a confirmed slot. That decides whether adding collateral onchain is a real alternative to exiting into a thin book, and whether the wallet can pay the fees to do it.
+
+Exitweft does not claim to verify the venue's off-chain matching or order books on chain; those remain venue-reported data and are labelled as such. No custom program, executed trade, user adoption or profitability is claimed. Main track only; no PREDICT pm-AMM bounty claim.
+
+## Built during the hackathon
+
+The project was started during the event (first commit 4 Dec 2026). Everything is new work:
+
+- the interface and identity, including the 5 Dec redesign (verdict-first layout, woven "weft" gauge, glossary);
+- the rehearsal model and Pacifica adapters, extended to all 80 perpetual markets;
+- the venue baseline check and decimal order constraints;
+- the largest fully-filling slice, the per-order-maximum guidance and the breaking point;
+- the Exit guard (live capacity, history, reports, breaking-point and dip alerts, notifications);
+- the onchain Solana collateral check;
+- replay compatibility, tests (unit, browser, venue, live and accessibility) and documentation.
+
+Third-party components, including an MIT-licensed WebGL background by johnmamanao (21st.dev), are acknowledged in THIRD_PARTY.md.
+
+## Evidence and honest limits
+
+- **Tests:** unit, browser, venue, live Pacifica/WebSocket and accessibility suites pass. Live tests use real public requests; fixture and controlled tests are labelled.
+- **Model limits:** only visible top-of-book levels are seen (10 per side in current snapshots); there is no replenishment, hidden liquidity, cross-margin or liquidation-engine simulation. Results are a rehearsal, not an execution guarantee.
+- **User validation: none yet.** No trader sessions have been completed at the time of writing; usability was checked internally, which is not user evidence. Any trader feedback will be added here only as it is collected, with consent and anonymized.
+
+Before submitting: add a verified accessible repo/demo/video URL, complete registration/team eligibility and review the current demo. Deadline December 8, 2026 at 16:00 Eastern / 21:00 UTC / 22:00 Lagos, per the [official event](https://hackathons.solana.com/hackathons/perps-and-prediction-markets). This is prepared copy, not a submission receipt.

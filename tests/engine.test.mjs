@@ -148,6 +148,28 @@ test("comparison uses filled reductions, never intended reductions", () => {
   near(rows[1].result.topUp, rows[3].result.topUp);
   assert.ok(rows[0].result.remaining > rows[1].result.remaining);
 });
+test("new scenario reports prioritize a post-exit maintenance breach over a partial fill", () => {
+  const b = {
+    ...book,
+    bids: [{ price: 96, size: 1 }],
+    asks: [{ price: 104, size: 1 }],
+  };
+  const r = rehearse(
+    {
+      ...input,
+      quantity: 10,
+      entry: 100,
+      collateral: 26,
+      shockPct: 0,
+      removedPct: 0,
+      slippageBps: 1000,
+    },
+    b,
+  );
+  assert.equal(r.breachedBefore, false);
+  assert.ok(r.buffer < 0);
+  assert.equal(r.status, "breached");
+});
 test("additional collateral changes risk but not exit liquidity", () => {
   const a = rehearse(input, book),
     b = rehearse({ ...input, collateral: input.collateral + 5000 }, book);
@@ -245,9 +267,11 @@ test("only supported isolated positions are imported and bad fields fail closed"
   };
   const positions = parseIsolatedPositions({
     success: true,
-    data: [p, { ...p, isolated: false }, { ...p, symbol: "DOGE" }],
+    data: [p, { ...p, isolated: false }, { ...p, symbol: "DOGE" }, { ...p, symbol: "../x" }],
   });
-  assert.equal(positions.length, 1);
+  // Isolated positions in any Pacifica market are kept; malformed symbols are not.
+  assert.equal(positions.length, 2);
+  assert.deepEqual(positions.map((x) => x.symbol), [p.symbol, "DOGE"]);
   assert.equal(positions[0].side, "long");
   assert.equal(positions[0].collateral, 400);
   assert.equal(
@@ -280,4 +304,18 @@ test("deterministic sweeps conserve quantity and fees across many stress combina
           assert.ok(r.exit.slippageCost >= 0);
           assert.ok(r.exit.filled <= r.exit.requested + 1e-9);
         }
+});
+
+test("any Pacifica market works on live data while fixtures stay labeled", async () => {
+  const { isVenueSymbol, validateBook, syntheticBook: fixture } = await import("../src/engine.js");
+  assert.equal(isVenueSymbol("FARTCOIN"), true);
+  assert.equal(isVenueSymbol("SOL-USDC"), true);
+  assert.equal(isVenueSymbol("../x"), false);
+  const sample = defaultInput("DOGE", 0.2);
+  assert.equal(sample.symbol, "DOGE");
+  assert.equal(sample.entry, 0.2);
+  assert.equal(sample.quantity, 250000);
+  assert.equal(sample.collateral, (250000 * 0.2) / 8);
+  assert.throws(() => defaultInput("DOGE"), /live mark/);
+  assert.throws(() => validateBook({ ...fixture("SOL"), symbol: "DOGE" }), /Synthetic fixtures/);
 });
