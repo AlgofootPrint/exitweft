@@ -88,6 +88,21 @@ export function validateVenue(venue, symbol) {
     feeBps: finiteDecimal(venue.feeBps, "taker fee", 0, 100),
     feeSource: venue.feeSource,
     feeTimestamp: timestamp(venue.feeTimestamp, "fee snapshot time"),
+    // Maintenance as a share of initial margin (Pacifica and Phoenix publish 0.5).
+    maintenanceFactor:
+      venue.maintenanceFactor == null
+        ? 0.5
+        : finiteDecimal(venue.maintenanceFactor, "maintenance factor", 0.05, 1),
+    // Optional provenance (Phoenix): venue name, Solana slots, market account.
+    venueName: ["pacifica", "phoenix"].includes(venue.venueName) ? venue.venueName : "pacifica",
+    ...(Number.isSafeInteger(venue.slot) && venue.slot > 0 ? { slot: venue.slot } : {}),
+    ...(Number.isSafeInteger(venue.markSlot) && venue.markSlot > 0 ? { markSlot: venue.markSlot } : {}),
+    ...(typeof venue.marketPubkey === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(venue.marketPubkey)
+      ? { marketPubkey: venue.marketPubkey }
+      : {}),
+    ...(Number.isSafeInteger(venue.leverageTierCount) && venue.leverageTierCount >= 0
+      ? { leverageTierCount: venue.leverageTierCount }
+      : {}),
   };
   if (
     !Number.isInteger(checked.maxLeverage) ||
@@ -195,7 +210,9 @@ export function reconcilePosition(input, venue) {
   const reference = input.venuePosition;
   const derived = isolatedLiquidation(
     input,
-    input.riskMode === "custom" ? input.maintenancePct : 50 / venue.maxLeverage,
+    input.riskMode === "custom"
+      ? input.maintenancePct
+      : ((venue.maintenanceFactor ?? 0.5) * 100) / venue.maxLeverage,
   );
   if (!reference || reference.liquidationPrice === null)
     return { status: "unavailable", derived, reported: null, difference: null };
@@ -227,7 +244,9 @@ export function rehearseVenue(input, book) {
   const v = validateVenue(book.venue, input.symbol);
   const sign = input.side === "long" ? 1 : -1;
   const venueRates = input.riskMode !== "custom";
-  const maintenancePct = venueRates ? 50 / v.maxLeverage : input.maintenancePct;
+  const maintenancePct = venueRates
+    ? (v.maintenanceFactor * 100) / v.maxLeverage
+    : input.maintenancePct;
   const feeBps = venueRates ? v.feeBps : input.feeBps;
   if (input.targetPct <= maintenancePct)
     throw new Error(

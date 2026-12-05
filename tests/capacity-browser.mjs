@@ -62,6 +62,13 @@ try {
   await page.getByRole("button", { name: "Stop watch", exact: true }).click();
   const paused = await page.waitForFunction(() => document.querySelector(".capacity-state strong")?.innerText.includes("PAUSED"), null, { timeout: 5_000 }).then(() => true, () => false);
   check("watch stops and returns to paused state", paused);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("group", { name: "Venue" }).getByRole("button", { name: "Phoenix" }).click();
+  await page.getByText("Phoenix SOL-PERP live snapshot loaded", { exact: false }).waitFor({ timeout: 25_000 });
+  const verified = await page.getByText("market account verified on Solana", { exact: false }).waitFor({ timeout: 25_000 }).then(() => true, () => false);
+  check("Phoenix onchain book loads with its Solana slot and a verified market account", verified && /slot [0-9,]+/.test(await page.locator(".onchain-book").innerText()));
+  check("Phoenix rehearsal runs end to end with Phoenix risk rates", (await page.locator(".venue-summary").innerText()).includes("Phoenix risk rates") && /[0-9]/.test(await page.getByTestId("coverage").innerText()));
+  check("Phoenix lists its full market set (100+)", (await page.locator("select[aria-label=Market] option").count()) > 100);
   console.log(JSON.stringify({ passed: checks.length, checks, sampleCount: samples.length, finalCapacity: last.capacity.capacity }, null, 2));
 } finally {
   await context.close();

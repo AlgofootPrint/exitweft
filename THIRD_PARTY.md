@@ -16,6 +16,7 @@ Original Exitweft application source and SVG assets were authored for this proje
 | Lucide                              | Icons                           | ISC, https://github.com/lucide-icons/lucide                                                                             |
 | @noble/curves, @noble/hashes | Ed25519 off-curve check and SHA-256 for Solana token-account address derivation | MIT, https://github.com/paulmillr/noble-curves, https://github.com/paulmillr/noble-hashes |
 | Liquid Metal Shader (johnmamanao, via 21st.dev) | Animated WebGL page background (`src/components/ui/liquid-metal-shader.tsx`), modified with a software-renderer fallback | MIT, https://21st.dev/@johnmamanao/components/liquid-metal-shader (library listed as @delego); notice below |
+| Phoenix public API (perp-api.phoenix.trade) | Market list, onchain order book snapshots and stream, market rules, mark/funding stats | External data service, governed by provider terms; no affiliation or endorsement implied |
 | Pacifica public API                 | Requested market/account data   | External data service, governed by provider terms; no affiliation or endorsement implied                                |
 
 Accessibility audit tooling (`axe-core`, `@axe-core/playwright`) is MPL-2.0 licensed: https://github.com/dequelabs/axe-core-npm. Prettier is MIT licensed: https://github.com/prettier/prettier.

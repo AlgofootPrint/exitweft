@@ -28,7 +28,8 @@ npm run preview
 ## Try the product
 
 - The default synthetic SOL fixture requests a 600 SOL reduction. At 0% depth removal it fits; at 65%, 462 SOL fills and 138 SOL of that request remains unfilled. These are illustrative fixture values, not live prices or trades.
-- Pick **any Pacifica perpetual** from the Market list (loaded live from Pacifica; SOL, BTC and ETH also have offline fixtures). Long-tail books such as memecoins and tokenized stocks are where exit depth matters most.
+- Choose a **Venue**: **Pacifica** or **Phoenix**. Phoenix runs its order book onchain on Solana; each Phoenix snapshot shows its Solana slot, and the market account is verified on Solana via RPC.
+- Pick **any perpetual on that venue** from the Market list (loaded live from Pacifica; SOL, BTC and ETH also have offline fixtures). Long-tail books such as memecoins and tokenized stocks are where exit depth matters most.
 - Choose **Import public position**, read a public Solana address and select an isolated position in any market. Cross-margin positions are excluded.
 - Open **Inspect venue check** for the captured reported liquidation price, recomputed formula, live mark and actual public-account taker fee. Matching is a numerical capture-time check, not source authentication or a forecast. Use **Reload imported position** to reread position data; a market refresh alone preserves the position inputs.
 - Adjust price, depth and reduction. Live calculations use the mark for risk, the midpoint for execution, published maintenance and decimal tick/lot rounding. Small rounding remainders stay exposed rather than becoming fictional fills.
@@ -75,6 +76,6 @@ npm run check:release
 
 Browser workflows use disclosed controlled responses for failure and edge cases. The live test makes actual unmodified public requests and reports failures honestly. Evidence defaults to ignored `test-results/`; override `EVIDENCE_DIR` as needed. Compatible existing browsers can be used through loopback `CDP_URL` on restricted hosts.
 
-No backend, custody, transaction signing, tracking or runtime secrets. Public account queries go to Pacifica; the optional onchain collateral check sends the address you enter to a public Solana RPC (solana-rpc.publicnode.com, with api.mainnet-beta.solana.com as fallback). Account addresses are not included in rehearsal exports; position inputs and snapshots are, so inspect files before sharing. Up to 8 rehearsals remain in browser-local storage until deleted.
+No backend, custody, transaction signing, tracking or runtime secrets. Market data comes from Pacifica's and Phoenix's public APIs; account queries go to Pacifica; the optional onchain collateral check sends the address you enter to a public Solana RPC (solana-rpc.publicnode.com, with api.mainnet-beta.solana.com as fallback). Account addresses are not included in rehearsal exports; position inputs and snapshots are, so inspect files before sharing. Up to 8 rehearsals remain in browser-local storage until deleted.
 
 This is a new hackathon application. Original code and identity were built for this project; licensed dependencies and fonts are acknowledged in [THIRD_PARTY.md](THIRD_PARTY.md). No user traction, custom onchain deployment, executed trade or verified profitability is claimed.

@@ -26,12 +26,15 @@ import {
   ENGINE_VERSION,
   isStale,
   isVenueSymbol,
+  LIVE_SOURCES,
   MARKETS,
+  VENUE_NAMES,
   rehearse,
   syntheticBook,
   verifyReceipt,
 } from "./engine.js";
 import { fetchBook, fetchMarkets, fetchPositions } from "./api.js";
+import { fetchPhoenixBook, fetchPhoenixMarkets, verifyPhoenixMarketOnchain } from "./phoenix.js";
 import { VenuePanel, VenueSummary } from "./VenuePanel.jsx";
 import { CapacityMonitor } from "./CapacityMonitor.jsx";
 import { WalletCheck } from "./WalletCheck.jsx";
@@ -113,6 +116,11 @@ function breakingPoint(input, book, version) {
   }
   return { pct: Math.round(hi * 10) / 10 };
 }
+
+// Maintenance ratio (%) from venue rules: share of initial margin / max leverage.
+const venueMaintenancePct = (v) => ((v.maintenanceFactor ?? 0.5) * 100) / v.maxLeverage;
+const fetchVenueBook = (exchange, symbol, account) =>
+  exchange === "phoenix" ? fetchPhoenixBook(symbol) : fetchBook(symbol, undefined, account);
 
 const kfmt = (n) => (Math.abs(n) >= 1000 ? `${num(n / 1000, 1)}k` : num(n, 0));
 const storageKey = "exitweft.rehearsals.v1";
@@ -455,11 +463,17 @@ function App() {
   const [modal, setModal] = useState(null);
   const [notice, setNotice] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [exchange, setExchange] = useState("pacifica");
+  const [phoenixMarkets, setPhoenixMarkets] = useState([]);
+  const [onchainBook, setOnchainBook] = useState(null);
   const [markets, setMarkets] = useState(MARKETS);
   useEffect(() => {
     const controller = new AbortController();
     fetchMarkets(controller.signal)
       .then((list) => list.length && setMarkets([...new Set([...MARKETS, ...list])]))
+      .catch(() => {});
+    fetchPhoenixMarkets(controller.signal)
+      .then((list) => list.length && setPhoenixMarkets(list))
       .catch(() => {});
     return () => controller.abort();
   }, []);
@@ -520,7 +534,21 @@ function App() {
   }, [input, book, loading, replay, replayVersion]);
   const result = analysis.result;
   const stale = isStale(book, now);
-  const needsRefresh = stale || (importedBook && book.source === "pacifica");
+  const needsRefresh = stale || (importedBook && LIVE_SOURCES.includes(book.source));
+  const venueName = VENUE_NAMES[exchange];
+  // Phoenix books live onchain: confirm the market account on Solana via RPC.
+  useEffect(() => {
+    setOnchainBook(null);
+    if (book.source !== "phoenix" || !book.venue?.marketPubkey) return;
+    let cancelled = false;
+    setOnchainBook({ status: "checking" });
+    verifyPhoenixMarketOnchain(book.venue.marketPubkey)
+      .then((r) => !cancelled && setOnchainBook({ status: r.ok ? "verified" : "mismatch", ...r }))
+      .catch(() => !cancelled && setOnchainBook({ status: "unavailable" }));
+    return () => {
+      cancelled = true;
+    };
+  }, [book.source, book.venue?.marketPubkey]);
   const changed = (key, value) => {
     setInput((old) => ({ ...old, [key]: value }));
     setReplay(null);
@@ -542,7 +570,7 @@ function App() {
     setImportedBook(false);
     setReplay(null);
     setNotice(null);
-    if (MARKETS.includes(symbol)) {
+    if (exchange === "pacifica" && MARKETS.includes(symbol)) {
       setBook(syntheticBook(symbol));
       setInput(defaultInput(symbol));
       return;
@@ -550,14 +578,35 @@ function App() {
     loadLiveMarket(symbol);
   };
 
+  const switchExchange = (next) => {
+    if (next === exchange) return;
+    setExchange(next);
+    requestRef.current++;
+    positionRequestRef.current++;
+    setPositionLoading(false);
+    accountRef.current = null;
+    setImportedBook(false);
+    setReplay(null);
+    setNotice(null);
+    const list = next === "phoenix" ? phoenixMarkets : markets;
+    const symbol = list.includes(input.symbol) ? input.symbol : "SOL";
+    if (next === "pacifica" && MARKETS.includes(symbol)) {
+      setLoading(false);
+      setBook(syntheticBook(symbol));
+      setInput(defaultInput(symbol));
+      return;
+    }
+    loadLiveMarket(symbol, next);
+  };
+
   // Markets without a fixture start from live venue data: a ~$50k sample at the
   // live mark (8x), which the trader then replaces with their own position.
-  async function loadLiveMarket(symbol) {
+  async function loadLiveMarket(symbol, venue = exchange) {
     const id = ++requestRef.current;
     setLoading(true);
     setInput((current) => ({ ...current, symbol, riskMode: "venue", venuePosition: null }));
     try {
-      const next = await fetchBook(symbol);
+      const next = await fetchVenueBook(venue, symbol);
       if (id !== requestRef.current) return;
       const mark = Number(Number(next.venue.mark).toPrecision(6));
       setBook(next);
@@ -565,17 +614,17 @@ function App() {
         ...defaultInput(symbol, mark),
         riskMode: "venue",
         feeBps: next.venue.feeBps,
-        maintenancePct: 50 / next.venue.maxLeverage,
+        maintenancePct: venueMaintenancePct(next.venue),
         collateralPolicy: "proportional",
       });
       tell(
-        `${symbol}-PERP live snapshot loaded. The sample position starts at the ${money(mark, mark < 1 ? 6 : 2)} mark; enter your own size, entry and collateral.`,
+        `${VENUE_NAMES[venue]} ${symbol}-PERP live snapshot loaded. The sample position starts at the ${money(mark, mark < 1 ? 6 : 2)} mark; enter your own size, entry and collateral.`,
       );
     } catch (e) {
       if (id !== requestRef.current) return;
       setBook(syntheticBook("SOL"));
       setInput(defaultInput("SOL"));
-      tell(`${e.message} ${symbol} has no offline fixture, so the SOL fixture is shown instead.`, true);
+      tell(`${e.message} ${symbol} could not load from ${VENUE_NAMES[venue]}, so the SOL fixture is shown instead.`, true);
     } finally {
       if (id === requestRef.current) setLoading(false);
     }
@@ -585,6 +634,7 @@ function App() {
     positionRequestRef.current++;
     setPositionLoading(false);
     setLoading(false);
+    setExchange("pacifica");
     const fixtureSymbol = MARKETS.includes(input.symbol) ? input.symbol : "SOL";
     setBook(syntheticBook(fixtureSymbol));
     accountRef.current = null;
@@ -634,7 +684,7 @@ function App() {
     setLoading(true);
     setNotice(null);
     try {
-      const next = await fetchBook(symbol, undefined, accountRef.current);
+      const next = await fetchVenueBook(exchange, symbol, accountRef.current);
       if (id !== requestRef.current) return;
       setBook(next);
       const liveMark = pristine ? Number(Number(next.venue?.mark).toPrecision(6)) : NaN;
@@ -660,7 +710,7 @@ function App() {
               maintenancePct:
                 current.riskMode === "custom"
                   ? current.maintenancePct
-                  : 50 / next.venue.maxLeverage,
+                  : venueMaintenancePct(next.venue),
               collateralPolicy:
                 current.riskMode === "scenario"
                   ? "proportional"
@@ -807,6 +857,7 @@ function App() {
         capturedAt: position.capturedAt,
       },
     }));
+    setExchange("pacifica");
     if (MARKETS.includes(position.symbol)) setBook(syntheticBook(position.symbol));
     accountRef.current = positionsAddressRef.current;
     setImportedBook(false);
@@ -1033,7 +1084,7 @@ function App() {
           </a>
           <span className="hidden h-4 w-px bg-line-strong md:block" />
           <span className="hidden text-[13px] text-faint md:block">
-            Exit rehearsal for Pacifica perps
+            Exit rehearsal for Solana perps
           </span>
           <div className="ml-auto flex items-center gap-2">
             <span className="hidden text-[13px] text-faint sm:inline">Read-only · Solana</span>
@@ -1190,7 +1241,7 @@ function App() {
                             ? new Date(r.payload.createdAt).toLocaleString()
                             : "Unrecognized receipt"}{" "}
                           ·{" "}
-                          {r?.payload?.book?.source === "pacifica"
+                          {LIVE_SOURCES.includes(r?.payload?.book?.source)
                             ? "Venue snapshot"
                             : "Synthetic fixture"}
                         </p>
@@ -1261,6 +1312,38 @@ function App() {
                   </Button>
                 </div>
                 <div className={cn("mt-5 grid gap-4", !positionExpanded && "max-lg:hidden")}>
+                  <div className="grid gap-1.5">
+                    <Label>Venue</Label>
+                    <div
+                      className="venue-switch grid grid-cols-2 gap-1 rounded-lg border border-line bg-sunken p-1"
+                      role="group"
+                      aria-label="Venue"
+                    >
+                      {[
+                        ["pacifica", "Pacifica"],
+                        ["phoenix", "Phoenix"],
+                      ].map(([key, label]) => (
+                        <button
+                          key={key}
+                          aria-pressed={exchange === key}
+                          className={cn(
+                            "h-8 rounded-md text-[13px] font-medium transition-colors",
+                            exchange === key
+                              ? "bg-raised text-fg shadow-[0_0_0_1px_rgb(255_255_255/0.08)]"
+                              : "text-muted hover:text-fg",
+                          )}
+                          onClick={() => switchExchange(key)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] leading-snug text-faint">
+                      {exchange === "phoenix"
+                        ? "Phoenix runs its order book onchain on Solana. Live data only."
+                        : "Pacifica: live data, plus offline SOL/BTC/ETH fixtures."}
+                    </p>
+                  </div>
                   <Button
                     className="import-position w-full"
                     onClick={() => {
@@ -1269,7 +1352,7 @@ function App() {
                     }}
                   >
                     <Wallet />
-                    Import public position
+                    {exchange === "phoenix" ? "Import public position (Pacifica)" : "Import public position"}
                   </Button>
                   <div className="flex items-center gap-3 text-xs text-faint">
                     <span className="h-px flex-1 bg-line" />
@@ -1284,22 +1367,34 @@ function App() {
                       value={input.symbol}
                       onChange={(e) => setMarket(e.target.value)}
                     >
-                      <optgroup label="With offline fixture">
-                        {MARKETS.map((s) => (
-                          <option key={s} value={s}>
-                            {s}–PERP
-                          </option>
-                        ))}
-                      </optgroup>
-                      <optgroup label={`More Pacifica perps · live data (${markets.filter((m) => !MARKETS.includes(m)).length})`}>
-                        {markets
-                          .filter((s) => !MARKETS.includes(s))
-                          .map((s) => (
+                      {exchange === "phoenix" ? (
+                        <optgroup label={`Phoenix perps · onchain order book (${phoenixMarkets.length || 1})`}>
+                          {(phoenixMarkets.length ? phoenixMarkets : [input.symbol]).map((s) => (
                             <option key={s} value={s}>
                               {s}–PERP
                             </option>
                           ))}
-                      </optgroup>
+                        </optgroup>
+                      ) : (
+                        <>
+                          <optgroup label="With offline fixture">
+                            {MARKETS.map((s) => (
+                              <option key={s} value={s}>
+                                {s}–PERP
+                              </option>
+                            ))}
+                          </optgroup>
+                          <optgroup label={`More Pacifica perps · live data (${markets.filter((m) => !MARKETS.includes(m)).length})`}>
+                            {markets
+                              .filter((s) => !MARKETS.includes(s))
+                              .map((s) => (
+                                <option key={s} value={s}>
+                                  {s}–PERP
+                                </option>
+                              ))}
+                          </optgroup>
+                        </>
+                      )}
                     </select>
                   </label>
                   <div
@@ -1479,7 +1574,7 @@ function App() {
                     </span>
                     <div className="leading-tight">
                       <strong className="block text-sm font-semibold">{input.symbol}–PERP</strong>
-                      <span className="text-xs text-faint">Pacifica · Solana</span>
+                      <span className="text-xs text-faint">{venueName} · Solana{book.source === "phoenix" ? " · onchain book" : ""}</span>
                     </div>
                   </div>
                   <div className="market-price leading-tight">
@@ -1521,7 +1616,26 @@ function App() {
                     {book.source === "synthetic" ? "Reset fixture" : "Use fixture"}
                   </Button>
                 </div>
-                <VenueSummary result={result} onInspect={inspectVenue} />
+                {book.source === "phoenix" && (
+                  <div className="onchain-book mx-5 mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-signal/20 bg-signal-soft px-3 py-2 text-xs">
+                    <strong className="font-medium text-signal">Onchain order book</strong>
+                    <span className="font-mono text-muted">
+                      Solana slot {book.slot ? book.slot.toLocaleString("en-US") : "—"}
+                    </span>
+                    <span className="text-muted">
+                      {onchainBook?.status === "verified"
+                        ? `· market account verified on Solana (slot ${onchainBook.slot?.toLocaleString("en-US")})`
+                        : onchainBook?.status === "checking"
+                          ? "· checking the market account on Solana…"
+                          : onchainBook?.status === "mismatch"
+                            ? "· market account owner did not match Phoenix"
+                            : onchainBook?.status === "unavailable"
+                              ? "· Solana RPC unavailable for verification"
+                              : ""}
+                    </span>
+                  </div>
+                )}
+                <VenueSummary result={result} onInspect={inspectVenue} venueName={venueName} />
                 {analysis.error ? (
                   <div
                     className="invalid-state grid place-items-center gap-2 px-6 py-16 text-center"
@@ -1592,7 +1706,7 @@ function App() {
                                       1,
                                       Math.floor((result.venue.maxOrderUsd / result.venue.mark / Number(input.quantity)) * 100),
                                     );
-                                    return `This ${money(notional)} close is above Pacifica's ${money(result.venue.maxOrderUsd)} per-order maximum, so no single order can fill it. It needs at least ${orders} orders. Set Reduce position by to ${slicePct}% or less to rehearse one slice against the book.`;
+                                    return `This ${money(notional)} close is above ${venueName}'s ${money(result.venue.maxOrderUsd)} per-order maximum, so no single order can fill it. It needs at least ${orders} orders. Set Reduce position by to ${slicePct}% or less to rehearse one slice against the book.`;
                                   })()
                                 : "The reduction fails the published size or price checks. Inspect the order constraints below; no fill is assumed."
                               : !result.exit.complete
@@ -1908,6 +2022,7 @@ function App() {
                         {result.venue && (
                           <TabsContent value="venue" className="mt-5">
                             <VenuePanel
+                              venueName={venueName}
                               expanded={venueExpanded}
                               setExpanded={setVenueExpanded}
                               result={result}
@@ -1968,7 +2083,7 @@ function App() {
                   <p className="save-hint -mt-2 px-1 text-xs text-amber/90">
                     {replay
                       ? "Historical replay is read-only. Change an assumption to start a new scenario; venue data must be refreshed."
-                      : importedBook && book.source === "pacifica"
+                      : importedBook && LIVE_SOURCES.includes(book.source)
                         ? "Imported venue data is not authenticated. Refresh live data before saving a new rehearsal."
                         : "Snapshot is older than 30 seconds. Refresh live data to save or export a new rehearsal."}
                   </p>
@@ -2098,14 +2213,14 @@ function App() {
                 value={input.riskMode === "custom" ? "custom" : "venue"}
                 onChange={(e) => changed("riskMode", e.target.value)}
               >
-                <option value="venue">Pacifica published / account rates</option>
+                <option value="venue">{venueName} published rates</option>
                 <option value="custom">Custom scenario rates</option>
               </select>
             </label>
           )}
           {book.venue && input.riskMode !== "custom" && (
             <div className="venue-override-note rounded-lg border border-line bg-sunken px-3 py-2.5 text-xs">
-              Active maintenance: {num(50 / book.venue.maxLeverage, 3)}%. Active
+              Active maintenance: {num(venueMaintenancePct(book.venue), 3)}%. Active
               taker fee: {num(book.venue.feeBps, 3)} bps. Switch to custom rates to
               override them.
             </div>
@@ -2145,7 +2260,7 @@ function App() {
             <Field
               id="maintenance"
               label="Maintenance ratio"
-              value={book.venue && input.riskMode !== "custom" ? 50 / book.venue.maxLeverage : input.maintenancePct}
+              value={book.venue && input.riskMode !== "custom" ? venueMaintenancePct(book.venue) : input.maintenancePct}
               min={0.1}
               max={50}
               suffix="%"

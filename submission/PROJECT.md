@@ -6,9 +6,9 @@ Live: https://exitweft.vercel.app · Source: https://github.com/AlgofootPrint/ex
 
 ## The problem and who has it
 
-On Pacifica, a Solana perp venue, the price on screen is not the price you get when you exit size. Most of its 80 perpetual markets are long-tail books (memecoins, tokenized stocks, FX), where a few visible levels decide how much of a position can actually close. A trader usually discovers this only while exiting, during a sell-off, when the book has thinned.
+On Solana perp venues, the price on screen is not the price you get when you exit size. Most listed markets are long-tail books (memecoins, tokenized stocks, FX, commodities), where a handful of visible levels decide how much of a position can actually close. A trader usually discovers this only while exiting, during a sell-off, when the book has thinned.
 
-Exitweft is for **Pacifica traders holding isolated positions**. It answers three questions before they need the answer:
+Exitweft is for **traders holding isolated perp positions on Pacifica or Phoenix**, two Solana order-book venues. It answers three questions before they need the answer:
 
 1. **How much of my exit fills** within my slippage limit if price moves against me and part of the book disappears?
 2. **What is the largest single order that fully fills**, and how many orders would a full close need?
@@ -20,7 +20,7 @@ Measured on live public data on 5 Dec 2026, for hypothetical positions (not user
 
 ## What it does, end to end
 
-- **Any Pacifica perp.** The live market list loads from Pacifica. SOL, BTC and ETH also have labeled offline fixtures.
+- **Two Solana venues, about 195 markets.** Pacifica (80 perps, live data; SOL/BTC/ETH also have labeled offline fixtures) and **Phoenix** (115 perps), whose order book runs **onchain on Solana**. Switch venue in one click.
 - **Import a public isolated position by Solana address** (no wallet connection), or enter one.
 - **Stress price and liquidity together.** The rehearsal walks the remaining visible bid/ask levels and reports the fill, average price, unfilled size, slippage and fees.
 - **Largest single order that fully fills,** found by searching the same engine against the published order-size rules. A one-click "Rehearse this slice" applies it. Closes above the venue's per-order maximum say how many orders they need.
@@ -36,19 +36,18 @@ Nothing is signed or submitted. Fixtures, controlled test responses and live pub
 
 ## Why it belongs on Solana
 
-Pacifica matches orders off-chain and settles deposits and withdrawals through an audited Solana program. Exitweft uses both sides:
-
-- **The venue's books, rules and positions**, through Pacifica's public API. Positions are looked up by Solana address.
+- **Phoenix's order book is onchain.** Exitweft rehearses exits against Phoenix's live book, and every snapshot carries the Solana slot it was read at. The app also checks the market account on Solana through RPC: it must exist and be owned by the same program as Phoenix's global config account. The book itself is read through Phoenix's slot-stamped public API rather than by decoding the raw market account in the browser.
+- **Pacifica** matches orders off-chain and settles deposits and withdrawals through an audited Solana program. Its books, rules and positions come from Pacifica's public API; positions are looked up by Solana address.
 - **The chain itself, through Solana RPC**, to verify the wallet's actual USDC and SOL at a confirmed slot. That decides whether adding collateral onchain is a real alternative to exiting into a thin book, and whether the wallet can pay the fees to do it.
 
-Exitweft does not claim to verify the venue's off-chain matching or order books on chain; those remain venue-reported data and are labelled as such. No custom program, executed trade, user adoption or profitability is claimed. Main track only; no PREDICT pm-AMM bounty claim.
+For Pacifica, books and matching remain venue-reported data and are labelled as such; Exitweft does not claim to verify off-chain matching on chain. No custom program, executed trade, user adoption or profitability is claimed. Main track only; no PREDICT pm-AMM bounty claim.
 
 ## Built during the hackathon
 
 The project was started during the event (first commit 4 Dec 2026). Everything is new work:
 
 - the interface and identity, including the 5 Dec redesign (verdict-first layout, woven "weft" gauge, glossary);
-- the rehearsal model and Pacifica adapters, extended to all 80 perpetual markets;
+- the rehearsal model and venue adapters for Pacifica (all 80 perps) and Phoenix (all 115 perps, onchain order book, slot-stamped data and onchain market-account verification);
 - the venue baseline check and decimal order constraints;
 - the largest fully-filling slice, the per-order-maximum guidance and the breaking point;
 - the Exit guard (live capacity, history, reports, breaking-point and dip alerts, notifications);

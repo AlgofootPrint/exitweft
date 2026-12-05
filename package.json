@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "node --test --test-isolation=none tests/engine.test.mjs tests/venue.test.mjs tests/api.test.mjs tests/capacity.test.mjs tests/solana.test.mjs",
+    "test": "node --test --test-isolation=none tests/engine.test.mjs tests/venue.test.mjs tests/api.test.mjs tests/capacity.test.mjs tests/solana.test.mjs tests/phoenix.test.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:venue-browser": "node tests/venue-browser.mjs",
     "test:capacity-browser": "node tests/capacity-browser.mjs",

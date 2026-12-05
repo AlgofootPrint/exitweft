@@ -38,6 +38,29 @@ export function parseBookStream(message, symbol, now = Date.now()) {
   return { symbol, timestamp, nonce: data.li ?? null, bids, asks };
 }
 
+export const PHOENIX_CAPACITY_SOCKET = "wss://perp-api.phoenix.trade/v1/ws";
+
+// Phoenix l2Book stream: full snapshots of the onchain book, timestamp in seconds.
+export function parsePhoenixBookStream(message, symbol, now = Date.now()) {
+  if (message?.channel !== "l2Book" || message.coin !== symbol || !Array.isArray(message.bids) || !Array.isArray(message.asks))
+    throw new Error("Unexpected Phoenix book update.");
+  const raw = positive(message.timestamp, "book timestamp");
+  const timestamp = raw < 1e12 ? raw * 1000 : raw;
+  if (timestamp > now + 5000 || now - timestamp > 30_000)
+    throw new Error("Phoenix book update is stale or has an invalid clock.");
+  const side = (items, name) => {
+    if (items.length === 0 || items.length > 300) throw new Error("Phoenix book update has invalid depth.");
+    return items.map((level) => ({
+      price: positive(level?.[0], name + " price"),
+      size: positive(level?.[1], name + " quantity", true),
+    }));
+  };
+  const bids = side(message.bids, "bid").sort((a, b) => b.price - a.price);
+  const asks = side(message.asks, "ask").sort((a, b) => a.price - b.price);
+  if (bids[0].price >= asks[0].price) throw new Error("Phoenix sent a crossed or locked book update.");
+  return { symbol, timestamp, nonce: Number.isSafeInteger(message.slot) ? message.slot : null, bids, asks };
+}
+
 export function computeExitCapacity(book, side, slippageBps, quantity) {
   if (!book || !["long", "short"].includes(side))
     throw new Error("A valid book and position side are required.");
@@ -70,8 +93,8 @@ export function getCapacityAlert({ active, fresh, capacity, requested, samples, 
   return null;
 }
 
-export function capacityHistoryKey(symbol, side, slippageBps) {
-  return `exitweft.capacity.v1.${symbol}.${side}.${slippageBps}`;
+export function capacityHistoryKey(symbol, side, slippageBps, venue = "pacifica") {
+  return `exitweft.capacity.v1.${venue === "phoenix" ? "phoenix." : ""}${symbol}.${side}.${slippageBps}`;
 }
 
 export function loadCapacityHistory(key, now = Date.now()) {

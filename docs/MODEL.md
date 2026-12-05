@@ -83,3 +83,22 @@ Binary search on the adverse price move (0–50%, 0.05% resolution), holding eve
 ## Exit guard alerts
 
 While watching, alerts fire for a stale stream, visible capacity below the planned close, a ≥20% fall versus about 30 seconds earlier, a dip below plan within the last 10 seconds, and a live midpoint within 2% of (or past) the breaking-point price. Notifications are opt-in and rate-limited to one per 30 seconds.
+
+## Phoenix venue
+
+Phoenix (Ellipsis Labs) runs a fully onchain order book on Solana. `src/phoenix.js` reads its public, unauthenticated API:
+
+- `GET /v1/view/orderbook/{symbol}`: L2 book as `[price, size]` tuples with the Solana `slot` (kept on the book and in receipts). Up to 300 levels per side are used.
+- `GET /v1/view/exchange/market/{symbol}`: tick and lot decimals, taker fee, leverage tiers and risk factors.
+- WebSocket `marketStatsV2` (one-shot): mark and oracle price, with their slots, and the current funding rate.
+
+Mapping to the engine:
+- Max leverage is the first (largest-size-allowed) tier; Phoenix lowers max leverage for larger positions, so very large positions may face stricter real limits than modeled.
+- Maintenance = `maintenanceBps / 10000` of initial margin, i.e. `(maintenanceBps/10000) x 100 / maxLeverage` percent (2% for SOL at 25x).
+- Taker fee = `takerFee x 10000` bps; funding = `currentFundingRate / 100` per hour (the API quotes percent per hour).
+- Lot size = 10^-baseLotsDecimals. Tick size uses the book's displayed price precision as a conservative grid.
+- Phoenix publishes no per-order USD bounds, so no USD order-size check is applied.
+
+Onchain check: `verifyPhoenixMarketOnchain` reads the market account and Phoenix's global config account via Solana RPC (`getAccountInfo`, zero-length data slice) and requires both to exist with the same owner program. It confirms the market account is a live Phoenix account; it does not decode the book from account data.
+
+Exit guard on Phoenix subscribes to the `l2Book` stream (full snapshots, timestamps in seconds) and keeps a separate local history key.

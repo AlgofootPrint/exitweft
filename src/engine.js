@@ -12,6 +12,9 @@ import {
 export const ENGINE_VERSION = "exitweft/2.0";
 // Markets with a labeled synthetic fixture. Live data supports any Pacifica perp.
 export const MARKETS = ["SOL", "BTC", "ETH"];
+// Live venues with public books. Phoenix books are onchain (Solana) order books.
+export const LIVE_SOURCES = ["pacifica", "phoenix"];
+export const VENUE_NAMES = { pacifica: "Pacifica", phoenix: "Phoenix", synthetic: "Synthetic fixture" };
 export const isVenueSymbol = (symbol) =>
   typeof symbol === "string" && /^[A-Za-z0-9][A-Za-z0-9-]{0,15}$/.test(symbol);
 export const MAX_AGE_MS = 30_000;
@@ -142,17 +145,17 @@ export function validateBook(book) {
     throw new Error("Invalid order-book market.");
   if (book.source === "synthetic" && !MARKETS.includes(book.symbol))
     throw new Error("Synthetic fixtures exist only for SOL, BTC and ETH.");
-  if (!["synthetic", "pacifica"].includes(book.source))
+  if (book.source !== "synthetic" && !LIVE_SOURCES.includes(book.source))
     throw new Error("Unknown data source.");
-  if (book.venue != null && book.source !== "pacifica")
-    throw new Error("Venue rules require a Pacifica snapshot source.");
+  if (book.venue != null && book.source === "synthetic")
+    throw new Error("Venue rules require a live venue snapshot.");
   if (
     book.venue != null &&
     Math.abs(book.timestamp - book.venue.priceTimestamp) > 5000
   )
     throw new Error("Book and mark snapshots are more than 5 seconds apart.");
   const parseLevels = (levels, name) => {
-    if (!Array.isArray(levels) || levels.length > 100)
+    if (!Array.isArray(levels) || levels.length > 300)
       throw new Error(`Invalid ${name} levels.`);
     return levels.map((level) => ({
       price: number(level?.price, `${name} price`, 0.000001, 1e7),
@@ -170,6 +173,7 @@ export function validateBook(book) {
     source: book.source,
     timestamp: number(book.timestamp, "Venue timestamp", 1, 1e14),
     fetchedAt: number(book.fetchedAt, "Fetch timestamp", 1, 1e14),
+    ...(Number.isSafeInteger(book.slot) && book.slot > 0 ? { slot: book.slot } : {}),
     bids,
     asks,
     ...(book.venue != null
@@ -210,7 +214,7 @@ export function parsePacificaBook(payload, symbol, now = Date.now()) {
 
 export function isStale(book, now = Date.now()) {
   return (
-    book.source === "pacifica" &&
+    LIVE_SOURCES.includes(book.source) &&
     (now - book.timestamp > MAX_AGE_MS ||
       book.timestamp > now + 5000 ||
       (book.venue ? venueIsStale(book.venue, now) : false))

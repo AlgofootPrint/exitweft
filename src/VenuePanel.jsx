@@ -22,13 +22,13 @@ const issueText = {
   "price-range": "The rounded limit is outside the published price range.",
 };
 
-export function VenueSummary({ result, onInspect }) {
+export function VenueSummary({ result, onInspect, venueName = "Pacifica" }) {
   const v = result?.venue;
   if (!v) return null;
   return (
     <div className="venue-summary mx-5 mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-sunken px-3 py-2 text-xs">
       <strong className="font-medium text-signal">
-        {v.customRates ? "Custom risk rates" : "Pacifica risk rates"}
+        {v.customRates ? "Custom risk rates" : `${venueName} risk rates`}
       </strong>
       <span className="font-mono text-muted">
         Mark {usd(v.mark, 4)} · Maintenance {number(v.maintenancePct, 3)}% ·
@@ -51,6 +51,7 @@ export function VenueSummary({ result, onInspect }) {
 }
 
 export function VenuePanel({
+  venueName = "Pacifica",
   expanded,
   setExpanded,
   result,
@@ -83,10 +84,10 @@ export function VenuePanel({
     <section
       id="venue-check"
       className="venue-panel"
-      aria-label="Pacifica venue baseline and order checks"
+      aria-label={`${venueName} venue baseline and order checks`}
     >
       <div className="section-heading flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-base font-semibold">Pacifica baseline & assumptions</h2>
+        <h2 className="text-base font-semibold">{venueName} baseline & assumptions</h2>
         <span
           className={`reconcile-badge ${check.status} inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${
             check.status === "matched"

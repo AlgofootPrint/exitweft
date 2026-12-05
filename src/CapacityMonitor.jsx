@@ -8,6 +8,8 @@ import {
   getCapacityAlert,
   loadCapacityHistory,
   parseBookStream,
+  parsePhoenixBookStream,
+  PHOENIX_CAPACITY_SOCKET,
 } from "./capacity.js";
 import "./capacity.css";
 
@@ -83,7 +85,8 @@ export function CapacityMonitor({ book, input, breakPrice = null }) {
   const inputRef = useRef(input);
   const hasStreamBookRef = useRef(false);
   inputRef.current = input;
-  const historyKey = capacityHistoryKey(input.symbol, input.side, input.slippageBps);
+  const isPhoenix = book.source === "phoenix";
+  const historyKey = capacityHistoryKey(input.symbol, input.side, input.slippageBps, book.source);
   const requested = input.quantity * input.closePct / 100;
 
   useEffect(() => {
@@ -122,21 +125,23 @@ export function CapacityMonitor({ book, input, breakPrice = null }) {
     const connect = () => {
       if (stopped) return;
       setConnection(attempt ? "reconnecting" : "connecting");
-      socket = new WebSocket(CAPACITY_SOCKET);
+      socket = new WebSocket(isPhoenix ? PHOENIX_CAPACITY_SOCKET : CAPACITY_SOCKET);
       socket.addEventListener("open", () => {
         attempt = 0;
         setConnection("live");
-        socket.send(JSON.stringify({ method: "subscribe", params: { source: "book", symbol: input.symbol, agg_level: 1 } }));
+        socket.send(JSON.stringify(isPhoenix
+          ? { type: "subscribe", subscription: { channel: "l2Book", coin: input.symbol } }
+          : { method: "subscribe", params: { source: "book", symbol: input.symbol, agg_level: 1 } }));
         heartbeat = window.setInterval(() => {
-          if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ method: "ping" }));
+          if (!isPhoenix && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ method: "ping" }));
         }, 25000);
       });
       socket.addEventListener("message", (event) => {
         let message;
         try { message = JSON.parse(event.data); } catch { return; }
-        if (message?.channel !== "book" || message.data?.s !== input.symbol) return;
+        if (isPhoenix ? message?.channel !== "l2Book" || message.coin !== input.symbol : message?.channel !== "book" || message.data?.s !== input.symbol) return;
         try {
-          const parsed = parseBookStream(message, input.symbol);
+          const parsed = isPhoenix ? parsePhoenixBookStream(message, input.symbol) : parseBookStream(message, input.symbol);
           latestRef.current = parsed;
           hasStreamBookRef.current = true;
           setLiveBook(parsed);
@@ -161,7 +166,7 @@ export function CapacityMonitor({ book, input, breakPrice = null }) {
       window.clearInterval(sampler);
       if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
     };
-  }, [active, input.symbol]);
+  }, [active, input.symbol, isPhoenix]);
 
   const current = useMemo(() => computeExitCapacity(liveBook, input.side, input.slippageBps, requested), [liveBook, input.side, input.slippageBps, requested]);
   const uncovered = current.capacity + 1e-9 < requested;
@@ -236,27 +241,27 @@ export function CapacityMonitor({ book, input, breakPrice = null }) {
         <div>
           <span className="capacity-kicker">LIVE BOOK · LOCAL HISTORY</span>
           <h3 id="capacity-title">Exit guard: capacity and breaking point, live</h3>
-          <p>Observed Pacifica levels inside your {input.slippageBps} bps limit. This is a book measure, not a fill promise.</p>
+          <p>Observed {isPhoenix ? "Phoenix onchain book" : "Pacifica"} levels inside your {input.slippageBps} bps limit. This is a book measure, not a fill promise.</p>
         </div>
         <div className="capacity-actions">
-        <button className={`capacity-toggle ${active ? "is-active" : ""}`} disabled={!active && (book.source !== "pacifica" || !fresh)} onClick={() => { setNotice(""); setActive((value) => !value); }}>
+        <button className={`capacity-toggle ${active ? "is-active" : ""}`} disabled={!active && (book.source === "synthetic" || !fresh)} onClick={() => { setNotice(""); setActive((value) => !value); }}>
           <span className="capacity-led" />{active ? "Stop watch" : "Watch live"}
         </button>
-        {notifySupported && book.source === "pacifica" && (
+        {notifySupported && book.source !== "synthetic" && (
           <button className={`capacity-notify ${notifyOn ? "is-on" : ""}`} aria-pressed={notifyOn} onClick={toggleNotify}>
             {notifyOn ? "Notifications on" : "Notify me"}
           </button>
         )}
         </div>
       </div>
-      {book.source !== "pacifica" ? (
-        <div className="capacity-empty"><strong>Live venue snapshot needed</strong><span>Load a current Pacifica book to watch actual levels. The rehearsal below remains available on the labeled fixture.</span></div>
+      {book.source === "synthetic" ? (
+        <div className="capacity-empty"><strong>Live venue snapshot needed</strong><span>Load a current venue book to watch actual levels. The rehearsal below remains available on the labeled fixture.</span></div>
       ) : (
         <>
           <div className="capacity-readout">
             <div className="capacity-total"><span>Visible exit capacity</span><MetricValue value={current.capacity} unit={input.symbol} /><span className="capacity-delta">{changePct > 0 ? "+" : ""}{changePct.toFixed(1)}% since first sample</span></div>
             <div className="capacity-coverage"><span>Against planned close</span><strong className={uncovered ? "is-warning" : ""}>{current.coveragePct.toFixed(0)}<small>%</small></strong><span>{amount(current.capacity)} / {amount(requested)} {input.symbol}</span></div>
-            <div className="capacity-state"><span>Pacifica WebSocket</span><strong className={`state-${connection}`}>{connection === "live" && fresh ? "● LIVE" : connection === "connecting" ? "◌ CONNECTING" : connection === "reconnecting" ? "◌ RECONNECTING" : !fresh && active ? "! STALE" : "○ PAUSED"}</strong><span>{fresh ? `Book ${Math.max(0, Math.floor((now - liveBook.timestamp) / 1000))}s old` : "Last book is stale"} · {samples.length} samples / 30 min</span></div>
+            <div className="capacity-state"><span>{isPhoenix ? "Phoenix" : "Pacifica"} WebSocket</span><strong className={`state-${connection}`}>{connection === "live" && fresh ? "● LIVE" : connection === "connecting" ? "◌ CONNECTING" : connection === "reconnecting" ? "◌ RECONNECTING" : !fresh && active ? "! STALE" : "○ PAUSED"}</strong><span>{fresh ? `Book ${Math.max(0, Math.floor((now - liveBook.timestamp) / 1000))}s old` : "Last book is stale"} · {samples.length} samples / 30 min</span></div>
           </div>
           {breakDistancePct !== null && (
             <p className="capacity-break">
