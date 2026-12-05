@@ -2,6 +2,8 @@
 
 Tagline: Rehearse your perp exit before liquidity leaves.
 
+Live: https://exitweft.vercel.app · Source: https://github.com/AlgofootPrint/exitweft
+
 ## The problem and who has it
 
 On Pacifica, a Solana perp venue, the price on screen is not the price you get when you exit size. Most of its 80 perpetual markets are long-tail books (memecoins, tokenized stocks, FX), where a few visible levels decide how much of a position can actually close. A trader usually discovers this only while exiting, during a sell-off, when the book has thinned.
@@ -61,4 +63,4 @@ Third-party components, including an MIT-licensed WebGL background by johnmamana
 - **Model limits:** only visible top-of-book levels are seen (10 per side in current snapshots); there is no replenishment, hidden liquidity, cross-margin or liquidation-engine simulation. Results are a rehearsal, not an execution guarantee.
 - **User validation: none yet.** No trader sessions have been completed at the time of writing; usability was checked internally, which is not user evidence. Any trader feedback will be added here only as it is collected, with consent and anonymized.
 
-Before submitting: add a verified accessible repo/demo/video URL, complete registration/team eligibility and review the current demo. Deadline December 8, 2026 at 16:00 Eastern / 21:00 UTC / 22:00 Lagos, per the [official event](https://hackathons.solana.com/hackathons/perps-and-prediction-markets). This is prepared copy, not a submission receipt.
+Before submitting: the live app and public repository URLs are above; add a current demo video URL if available, complete registration/team eligibility and review the current demo. Deadline December 8, 2026 at 16:00 Eastern / 21:00 UTC / 22:00 Lagos, per the [official event](https://hackathons.solana.com/hackathons/perps-and-prediction-markets). This is prepared copy, not a submission receipt.

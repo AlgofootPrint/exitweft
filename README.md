@@ -2,6 +2,8 @@
 
 **Rehearse the exit.** A read-only stress desk for isolated perpetual positions on Pacifica, a Solana trading venue.
 
+**Try it live: [exitweft.vercel.app](https://exitweft.vercel.app)** · Source: [github.com/AlgofootPrint/exitweft](https://github.com/AlgofootPrint/exitweft). Read-only: no wallet connection, nothing is signed.
+
 A price does not show how much of an exit fits in the book. Exitweft shocks price and visible depth, applies order-size constraints, and compares remaining exposure and collateral scenarios. An imported position also gets a baseline check against the liquidation price reported by the venue.
 
 ![Exitweft rehearsal on the labeled synthetic fixture: 77% stressed exit coverage, verdict and order-book walk.](submission/screenshots/liquidity-proof.png)
