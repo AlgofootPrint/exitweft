@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parsePhoenixBook, parsePhoenixVenue } from "../src/phoenix.js";
+import { checkPhoenixMarketAccount, decodePhoenixMarketHeader, parsePhoenixBook, parsePhoenixVenue, PHOENIX_PROGRAM_ID } from "../src/phoenix.js";
 import { parsePhoenixBookStream, capacityHistoryKey } from "../src/capacity.js";
 import { createReceipt, defaultInput, rehearse, verifyReceipt, validateBook } from "../src/engine.js";
 
@@ -79,4 +79,47 @@ test("Phoenix live stream snapshots parse and use a separate local history", () 
   assert.throws(() => parsePhoenixBookStream({ ...msg, timestamp: NOW / 1000 - 120 }, "SOL", NOW));
   assert.notEqual(capacityHistoryKey("SOL", "long", 80, "phoenix"), capacityHistoryKey("SOL", "long", 80));
   assert.equal(capacityHistoryKey("SOL", "long", 80), "exitweft.capacity.v1.SOL.long.80");
+});
+
+// First 112 bytes of the Phoenix SOL market account (71Si24E4…SsC2), captured
+// from Solana mainnet at slot 478103608.
+const SOL_HEADER_HEX =
+  "410128f1a60e56bc0102000000000000dec48b020000000038487f1c00000000" +
+  "0000000000000000534f4c000000000000000000000000006400000000000000" +
+  "747d21050000000032487f1c0000000034c025000000000038487f1c00000000" +
+  "5e0100003200000077ac185d05000000";
+const solHeader = () => Uint8Array.from(SOL_HEADER_HEX.match(/../g), (h) => parseInt(h, 16));
+const rpcResult = (bytes, owner = PHOENIX_PROGRAM_ID) => ({
+  context: { slot: 478103610 },
+  value: { owner, data: [Buffer.from(bytes).toString("base64"), "base64"] },
+});
+const solVenue = { symbol: "SOL", lotSize: 0.01, feeBps: 3.5, marketPubkey: "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2" };
+
+test("decodes the Phoenix market account header from real mainnet bytes", () => {
+  const h = decodePhoenixMarketHeader(solHeader());
+  assert.deepEqual(h, { baseLotsDecimals: 2, lastUpdateSlot: 478103608, symbol: "SOL", tickSize: 100, takerFeePpm: 350, makerFeePpm: 50 });
+});
+
+test("onchain check passes only under the pinned program with matching rules", () => {
+  const good = checkPhoenixMarketAccount(rpcResult(solHeader()), solVenue);
+  assert.equal(good.ok, true);
+  assert.equal(good.slot, 478103610);
+  const impostor = checkPhoenixMarketAccount(rpcResult(solHeader(), "11111111111111111111111111111111"), solVenue);
+  assert.equal(impostor.ok, false);
+  assert.equal(impostor.reason, "owner");
+  const wrongFee = checkPhoenixMarketAccount(rpcResult(solHeader()), { ...solVenue, feeBps: 5 });
+  assert.deepEqual([wrongFee.ok, wrongFee.reason, wrongFee.checks.takerFee], [false, "fields", false]);
+  const wrongMarket = checkPhoenixMarketAccount(rpcResult(solHeader()), { ...solVenue, symbol: "BTC" });
+  assert.equal(wrongMarket.checks.symbol, false);
+  const bytes = solHeader();
+  bytes[0] ^= 0xff;
+  assert.equal(checkPhoenixMarketAccount(rpcResult(bytes), solVenue).reason, "layout");
+  assert.equal(checkPhoenixMarketAccount(rpcResult(solHeader().subarray(0, 40)), solVenue).reason, "layout");
+});
+
+test("negative lot decimals (100-token lots on kBONK, PUMP) decode as signed and load", () => {
+  const bytes = solHeader();
+  bytes[9] = 0xfe;
+  assert.equal(decodePhoenixMarketHeader(bytes).baseLotsDecimals, -2);
+  assert.equal(checkPhoenixMarketAccount(rpcResult(bytes), { ...solVenue, lotSize: 100 }).ok, true);
 });

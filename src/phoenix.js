@@ -129,7 +129,7 @@ export function parsePhoenixVenue(market, stats, book, now = Date.now()) {
   if (market.marketStatus !== "active") throw new Error("This Phoenix market is not active.");
   const tier = Array.isArray(market.leverageTiers) ? market.leverageTiers[0] : null;
   const maxLeverage = Math.floor(num(tier?.maxLeverage, "maximum leverage", 1, 1000));
-  const lotDecimals = num(market.baseLotsDecimals, "lot decimals", 0, 12);
+  const lotDecimals = num(market.baseLotsDecimals, "lot decimals", -6, 12);
   // Phoenix publishes its tick in quote lots; the book's price precision is the
   // displayed grid, used here as a conservative tick.
   const priceDecimals = Math.max(...[...book.bids, ...book.asks].slice(0, 40).map((l) => decimalsOf(l.price)));
@@ -180,43 +180,92 @@ export async function fetchPhoenixBook(symbol, signal) {
   return validateBook(book);
 }
 
-// Onchain consistency check: the market account exists on Solana and is owned by
-// the same program as Phoenix's global config account (read via public RPC).
-export async function verifyPhoenixMarketOnchain(marketPubkey, signal) {
-  const exchange = await getJson("/v1/view/exchange", signal);
-  const globalConfig = exchange?.keys?.globalConfig;
-  if (typeof marketPubkey !== "string" || typeof globalConfig !== "string")
-    throw new Error("Phoenix account keys are unavailable.");
-  const read = async (pubkey) => {
-    for (const endpoint of SOLANA_RPCS) {
-      try {
-        const response = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "getAccountInfo",
-            params: [pubkey, { encoding: "base64", dataSlice: { offset: 0, length: 0 }, commitment: "confirmed" }],
-          }),
-          signal: signal || AbortSignal.timeout(12_000),
-          credentials: "omit",
-          referrerPolicy: "no-referrer",
-        });
-        if (!response.ok) continue;
-        const body = await response.json();
-        if (body?.result) return body.result;
-      } catch {}
-    }
-    throw new Error("Solana RPC could not be reached.");
-  };
-  const [marketAccount, configAccount] = await Promise.all([read(marketPubkey), read(globalConfig)]);
-  const owner = marketAccount?.value?.owner;
-  const ok = !!owner && owner === configAccount?.value?.owner;
+// Phoenix Perpetuals program on Solana mainnet. Pinned here, never taken from
+// Phoenix's API, so the owner check is independent of the data source.
+export const PHOENIX_PROGRAM_ID = "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih";
+const MARKET_DISCRIMINATOR = "410128f1a60e56bc";
+export const MARKET_HEADER_BYTES = 112;
+
+// Decodes the fixed header of a Phoenix Perpetuals market account. Offsets were
+// mapped against the published market specs of BTC, ETH, SOL, HYPE, ENA,
+// FARTCOIN, TSM and WTIOIL (see docs/MODEL.md); the discriminator guards them.
+export function decodePhoenixMarketHeader(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < MARKET_HEADER_BYTES)
+    throw new Error("Phoenix market account header is too short.");
+  const hex = Array.from(bytes.subarray(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
+  if (hex !== MARKET_DISCRIMINATOR) throw new Error("Account is not a Phoenix Perpetuals market.");
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const u64 = (o) => Number(view.getBigUint64(o, true));
+  let symbol = "";
+  for (let i = 40; i < 56 && bytes[i]; i++) symbol += String.fromCharCode(bytes[i]);
   return {
-    ok,
-    owner: owner ?? null,
-    slot: marketAccount?.context?.slot ?? null,
-    space: marketAccount?.value?.space ?? null,
+    baseLotsDecimals: view.getInt8(9),
+    lastUpdateSlot: u64(24),
+    symbol,
+    tickSize: u64(56),
+    takerFeePpm: view.getUint32(96, true),
+    makerFeePpm: view.getUint32(100, true),
   };
+}
+
+const base64Bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+// Reads the market account from Solana, requires the pinned Phoenix program as
+// its owner, decodes the header and checks it against the venue rules this
+// rehearsal uses (market, lot size and taker fee).
+export async function verifyPhoenixMarketOnchain(venue, signal) {
+  const marketPubkey = venue?.marketPubkey;
+  if (typeof marketPubkey !== "string") throw new Error("Phoenix market account is unavailable.");
+  let result = null;
+  for (const endpoint of SOLANA_RPCS) {
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getAccountInfo",
+          params: [
+            marketPubkey,
+            { encoding: "base64", dataSlice: { offset: 0, length: MARKET_HEADER_BYTES }, commitment: "confirmed" },
+          ],
+        }),
+        signal: signal || AbortSignal.timeout(12_000),
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+      });
+      if (!response.ok) continue;
+      const body = await response.json();
+      if (body?.result) {
+        result = body.result;
+        break;
+      }
+    } catch {}
+  }
+  if (!result) throw new Error("Solana RPC could not be reached.");
+  return checkPhoenixMarketAccount(result, venue);
+}
+
+// Pure check over an RPC getAccountInfo result (testable without the network).
+export function checkPhoenixMarketAccount(result, venue) {
+  const account = result?.value;
+  const slot = result?.context?.slot ?? null;
+  const owner = account?.owner ?? null;
+  if (owner !== PHOENIX_PROGRAM_ID)
+    return { ok: false, reason: "owner", owner, slot, programId: PHOENIX_PROGRAM_ID };
+  let header;
+  try {
+    header = decodePhoenixMarketHeader(base64Bytes(account.data?.[0] ?? ""));
+  } catch (error) {
+    return { ok: false, reason: "layout", owner, slot, error: error.message };
+  }
+  const lotDecimals = Math.round(-Math.log10(venue.lotSize));
+  const checks = {
+    symbol: header.symbol === venue.symbol,
+    lotSize: header.baseLotsDecimals === lotDecimals,
+    takerFee: Math.abs(header.takerFeePpm / 100 - venue.feeBps) < 1e-6,
+  };
+  const ok = checks.symbol && checks.lotSize && checks.takerFee;
+  return { ok, reason: ok ? null : "fields", owner, slot, programId: PHOENIX_PROGRAM_ID, header, checks };
 }

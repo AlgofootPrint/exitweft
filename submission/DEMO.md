@@ -39,6 +39,10 @@ Use this when recording a new video. Values come from live public data and will 
 | 6 | Jump bar → **Collateral check**, paste a public address → **Check onchain** | Wallet USDC and SOL read from Solana mainnet at a confirmed slot; whether topping up beats exiting |
 | 7 | **Import public position** with a public address | Real isolated position, then **Venue check**: reported vs recomputed liquidation, order rules, unsigned IOC draft |
 | 8 | **Save rehearsal**, **Export JSON**, **Import rehearsal** | Integrity-checked replay with the pinned engine |
-| 9 | **Glossary** | Plain-language terms |
+| 9 | Venue switch → **Phoenix** (SOL) | Phoenix's onchain Solana book loads with its slot; the market account is read on Solana, owner pinned to the Phoenix program, and its decoded lot size and taker fee match the rehearsal |
+| 10 | Jump bar → **Compare venues** → **Compare on both venues** | The same position and stress on Pacifica and Phoenix live at the same moment, with each venue's own fees and maintenance; "Fits better" is marked |
+| 11 | **Share link** → open it in a new tab | The scenario travels in the URL fragment (never sent to a server, no address); it reopens on live data |
+| 12 | Footer → **Chrome extension** (side panel on a Pacifica or Phoenix trade page) | The side panel opens on the market of the page you are trading |
+| 13 | **Glossary** | Plain-language terms |
 
 Say plainly in the video: read-only, nothing signed; visible top-of-book only; results are a rehearsal, not an execution guarantee.

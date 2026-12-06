@@ -99,6 +99,15 @@ Mapping to the engine:
 - Lot size = 10^-baseLotsDecimals. Tick size uses the book's displayed price precision as a conservative grid.
 - Phoenix publishes no per-order USD bounds, so no USD order-size check is applied.
 
-Onchain check: `verifyPhoenixMarketOnchain` reads the market account and Phoenix's global config account via Solana RPC (`getAccountInfo`, zero-length data slice) and requires both to exist with the same owner program. It confirms the market account is a live Phoenix account; it does not decode the book from account data.
+Onchain check: `verifyPhoenixMarketOnchain` reads the first 112 bytes of the market account over Solana RPC (`getAccountInfo`, confirmed commitment) and:
+
+- requires the owner to be the Phoenix Perpetuals program `EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih`, pinned in the code (never taken from Phoenix's API) and independently listed by Bitquery;
+- requires the 8-byte account discriminator `410128f1a60e56bc`;
+- decodes the header: base-lot decimals (i8 at byte 9; negative means lots of 100+ tokens), last-write slot (u64 at 24), symbol (ASCII at 40–55), tick size in quote lots (u64 at 56), taker and maker fee in parts per million (u32 at 96 and 100);
+- requires the decoded symbol, lot size and taker fee to equal the venue rules the rehearsal runs on. Any mismatch is shown as a warning.
+
+Phoenix publishes no account layout. The offsets were mapped by comparing raw account bytes with Phoenix's published market specs, then checked against all 115 live markets (115/115 match on symbol, lot decimals, tick size and taker fee, 6 December 2026). Unit tests decode real mainnet bytes and reject a foreign owner, a wrong discriminator, a short account and changed fields.
+
+Limits: the order-book levels themselves still come from Phoenix's API (`/v1/view/orderbook`, which reports its slot); Exitweft does not decode the book from account data. Each Phoenix market also has a separate spline account (`splinePubkey`), and the displayed book appears to include that programmatic liquidity; without a published layout or Phoenix's spline math, a byte-level book decode is not attempted.
 
 Exit guard on Phoenix subscribes to the `l2Book` stream (full snapshots, timestamps in seconds) and keeps a separate local history key.

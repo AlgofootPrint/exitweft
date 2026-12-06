@@ -18,7 +18,7 @@ const hash = "#r=" + Buffer.from(JSON.stringify({ v: 1, venue: "phoenix", symbol
 await page.setViewportSize({ width: 400, height: 900 });
 await page.goto(`chrome-extension://${id}/index.html${hash}`);
 await page.getByText("Following your tab: live Phoenix SOL-PERP", { exact: false }).waitFor({ timeout: 30000 }).then(() => console.log("panel app: Phoenix SOL live OK"), () => console.log("panel app: FAILED to load Phoenix"));
-await page.getByText("market account verified on Solana", { exact: false }).waitFor({ timeout: 20000 }).then(() => console.log("onchain verify in extension: OK"), () => console.log("onchain verify: FAILED"));
+await page.getByText("Phoenix program owner", { exact: false }).waitFor({ timeout: 20000 }).then(() => console.log("onchain verify in extension: OK"), () => { console.log("onchain verify: FAILED"); process.exitCode = 1; });
 await page.screenshot({ path: "test-results/ext-panel.png", fullPage: false });
 const tab = await ctx.newPage();
 await tab.goto("https://phoenix.trade/markets/FARTCOIN").catch(() => {});

@@ -65,8 +65,8 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("group", { name: "Venue" }).getByRole("button", { name: "Phoenix" }).click();
   await page.getByText("Phoenix SOL-PERP live snapshot loaded", { exact: false }).waitFor({ timeout: 25_000 });
-  const verified = await page.getByText("market account verified on Solana", { exact: false }).waitFor({ timeout: 25_000 }).then(() => true, () => false);
-  check("Phoenix onchain book loads with its Solana slot and a verified market account", verified && /slot [0-9,]+/.test(await page.locator(".onchain-book").innerText()));
+  const verified = await page.getByText("Phoenix program owner", { exact: false }).waitFor({ timeout: 25_000 }).then(() => true, () => false);
+  check("Phoenix market account is decoded on Solana under the pinned program and matches the rehearsal's rules", verified && /slot [0-9,]+/.test(await page.locator(".onchain-book").innerText()));
   check("Phoenix rehearsal runs end to end with Phoenix risk rates", (await page.locator(".venue-summary").innerText()).includes("Phoenix risk rates") && /[0-9]/.test(await page.getByTestId("coverage").innerText()));
   check("Phoenix lists its full market set (100+)", (await page.locator("select[aria-label=Market] option").count()) > 100);
   await page.getByRole("tab", { name: "Compare venues" }).click();

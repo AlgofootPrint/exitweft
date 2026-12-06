@@ -497,19 +497,21 @@ function App() {
   const stale = isStale(book, now);
   const needsRefresh = stale || (importedBook && LIVE_SOURCES.includes(book.source));
   const venueName = VENUE_NAMES[exchange];
-  // Phoenix books live onchain: confirm the market account on Solana via RPC.
+  // Phoenix markets are Solana accounts: read the market account over RPC,
+  // require the pinned Phoenix program as owner and decode its header to check
+  // the market, lot size and taker fee this rehearsal uses.
   useEffect(() => {
     setOnchainBook(null);
     if (book.source !== "phoenix" || !book.venue?.marketPubkey) return;
     let cancelled = false;
     setOnchainBook({ status: "checking" });
-    verifyPhoenixMarketOnchain(book.venue.marketPubkey)
+    verifyPhoenixMarketOnchain(book.venue)
       .then((r) => !cancelled && setOnchainBook({ status: r.ok ? "verified" : "mismatch", ...r }))
       .catch(() => !cancelled && setOnchainBook({ status: "unavailable" }));
     return () => {
       cancelled = true;
     };
-  }, [book.source, book.venue?.marketPubkey]);
+  }, [book.source, book.venue]);
   const changed = (key, value) => {
     setInput((old) => ({ ...old, [key]: value }));
     setReplay(null);
@@ -1630,11 +1632,15 @@ function App() {
                     </span>
                     <span className="text-muted">
                       {onchainBook?.status === "verified"
-                        ? `· market account verified on Solana (slot ${onchainBook.slot?.toLocaleString("en-US")})`
+                        ? `· market account decoded on Solana at slot ${onchainBook.slot?.toLocaleString("en-US")}: Phoenix program owner, ${onchainBook.header.symbol} market, lot size and ${(onchainBook.header.takerFeePpm / 100).toFixed(2)} bps taker fee match this rehearsal`
                         : onchainBook?.status === "checking"
-                          ? "· checking the market account on Solana…"
+                          ? "· reading the market account on Solana…"
                           : onchainBook?.status === "mismatch"
-                            ? "· market account owner did not match Phoenix"
+                            ? onchainBook.reason === "owner"
+                              ? "· warning: this account is not owned by the Phoenix program"
+                              : onchainBook.reason === "layout"
+                                ? "· the market account layout was not recognised"
+                                : `· warning: onchain ${Object.keys(onchainBook.checks).filter((k) => !onchainBook.checks[k]).join(", ")} differs from Phoenix's API`
                             : onchainBook?.status === "unavailable"
                               ? "· Solana RPC unavailable for verification"
                               : ""}

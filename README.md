@@ -28,7 +28,7 @@ npm run preview
 ## Try the product
 
 - The default synthetic SOL fixture requests a 600 SOL reduction. At 0% depth removal it fits; at 65%, 462 SOL fills and 138 SOL of that request remains unfilled. These are illustrative fixture values, not live prices or trades.
-- Choose a **Venue**: **Pacifica** or **Phoenix**. Phoenix runs its order book onchain on Solana; each Phoenix snapshot shows its Solana slot, and the market account is verified on Solana via RPC.
+- Choose a **Venue**: **Pacifica** or **Phoenix**. Phoenix runs its order book onchain on Solana; each Phoenix snapshot shows its Solana slot, and the app reads the market account directly from Solana: the owner must be the Phoenix program (pinned in the code), and the decoded header's market, lot size and taker fee must match the rules the rehearsal uses.
 - Pick **any perpetual on that venue** from the Market list (loaded live from Pacifica; SOL, BTC and ETH also have offline fixtures). Long-tail books such as memecoins and tokenized stocks are where exit depth matters most.
 - Choose **Import public position**, read a public Solana address and select an isolated position in any market. Cross-margin positions are excluded.
 - Open **Inspect venue check** for the captured reported liquidation price, recomputed formula, live mark and actual public-account taker fee. Matching is a numerical capture-time check, not source authentication or a forecast. Use **Reload imported position** to reread position data; a market refresh alone preserves the position inputs.
