@@ -9,6 +9,7 @@ import {
   ExternalLink,
   FileUp,
   Info,
+  Link2,
   Layers,
   LoaderCircle,
   Play,
@@ -39,6 +40,7 @@ import { VenuePanel, VenueSummary } from "./VenuePanel.jsx";
 import { CapacityMonitor } from "./CapacityMonitor.jsx";
 import { WalletCheck } from "./WalletCheck.jsx";
 import { CompareVenues } from "./CompareVenues.jsx";
+import { decodeShare, encodeShare } from "./share.js";
 import {
   Badge,
   Button,
@@ -558,7 +560,7 @@ function App() {
 
   // Markets without a fixture start from live venue data: a ~$50k sample at the
   // live mark (8x), which the trader then replaces with their own position.
-  async function loadLiveMarket(symbol, venue = exchange) {
+  async function loadLiveMarket(symbol, venue = exchange, overrides = null) {
     const id = ++requestRef.current;
     setLoading(true);
     setInput((current) => ({ ...current, symbol, riskMode: "venue", venuePosition: null }));
@@ -573,7 +575,12 @@ function App() {
         feeBps: next.venue.feeBps,
         maintenancePct: venueMaintenancePct(next.venue),
         collateralPolicy: "proportional",
+        ...(overrides || {}),
       });
+      if (overrides) {
+        tell(`Shared rehearsal opened on live ${VENUE_NAMES[venue]} ${symbol}-PERP data. The position and stress settings came from the link; review them before relying on the result.`);
+        return;
+      }
       tell(
         `${VENUE_NAMES[venue]} ${symbol}-PERP live snapshot loaded. The sample position starts at the ${money(mark, mark < 1 ? 6 : 2)} mark; enter your own size, entry and collateral.`,
       );
@@ -584,6 +591,41 @@ function App() {
       tell(`${e.message} ${symbol} could not load from ${VENUE_NAMES[venue]}, so the SOL fixture is shown instead.`, true);
     } finally {
       if (id === requestRef.current) setLoading(false);
+    }
+  }
+  // Open a shared rehearsal link (#r=...) once on load, then clear the fragment.
+  const openSharedRef = useRef(null);
+  openSharedRef.current = () => {
+    const shared = decodeShare(window.location.hash);
+    if (!shared) return;
+    setTab("rehearsal");
+    setExchange(shared.venue);
+    accountRef.current = null;
+    setImportedBook(false);
+    setReplay(null);
+    loadLiveMarket(shared.symbol, shared.venue, shared.overrides);
+    try {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    } catch {}
+  };
+  useEffect(() => {
+    // On load, and whenever the fragment changes (e.g. the browser extension).
+    const open = () => openSharedRef.current();
+    open();
+    window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
+  }, []);
+  async function copyShareLink() {
+    const url = encodeShare({
+      venue: book.source !== "synthetic" ? book.source : exchange,
+      input,
+      base: window.location.origin + window.location.pathname,
+    });
+    try {
+      await navigator.clipboard.writeText(url);
+      tell("Share link copied. It holds the venue, market, position and stress settings; no wallet address. Whoever opens it sees live data at that moment.");
+    } catch {
+      window.prompt("Copy this share link:", url);
     }
   }
   const fixture = () => {
@@ -2025,6 +2067,10 @@ function App() {
                     </span>
                   </div>
                   <div className="report-actions flex flex-wrap gap-2">
+                    <Button variant="ghost" disabled={!result} onClick={copyShareLink}>
+                      <Link2 />
+                      Share link
+                    </Button>
                     <Button
                       disabled={!result || needsRefresh || !!replay || saving}
                       onClick={() => save(true)}

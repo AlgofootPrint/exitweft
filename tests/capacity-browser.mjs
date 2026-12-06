@@ -74,6 +74,10 @@ try {
   const cards = await page.locator(".compare-card").first().waitFor({ timeout: 30_000 }).then(() => page.locator(".compare-card").count(), () => 0);
   const grid = cards ? await page.locator(".compare-grid").innerText() : "";
   check("venue comparison rehearses the same position on Pacifica and Phoenix live", cards === 2 && grid.includes("Pacifica") && grid.includes("Phoenix") && /Exit coverage/.test(grid));
+  const shared = "#r=" + Buffer.from(JSON.stringify({ v: 1, venue: "phoenix", symbol: "FARTCOIN", side: "short", quantity: 123456, entry: 0.05, collateral: 900, closePct: 40, shockPct: 7.5, removedPct: 55, slippageBps: 60 })).toString("base64url");
+  await page.goto((process.env.BASE_URL || "http://127.0.0.1:5173") + "/" + shared);
+  await page.getByText("Shared rehearsal opened on live Phoenix FARTCOIN-PERP", { exact: false }).waitFor({ timeout: 25_000 });
+  check("a shared link opens its venue, market and scenario on live data", (await page.locator("#quantity").inputValue()) === "123456" && (await page.locator("#liquidity").inputValue()) === "55" && (await page.getByRole("group", { name: "Venue" }).getByRole("button", { name: "Phoenix" }).getAttribute("aria-pressed")) === "true" && !(await page.evaluate(() => location.hash)));
   console.log(JSON.stringify({ passed: checks.length, checks, sampleCount: samples.length, finalCapacity: last.capacity.capacity }, null, 2));
 } finally {
   await context.close();
