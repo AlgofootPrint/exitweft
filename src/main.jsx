@@ -83,6 +83,8 @@ const fetchVenueBook = (exchange, symbol, account) =>
 
 const kfmt = (n) => (Math.abs(n) >= 1000 ? `${num(n / 1000, 1)}k` : num(n, 0));
 const storageKey = "exitweft.rehearsals.v1";
+// Running inside the Chrome extension's side panel (compact layout).
+const IN_EXTENSION = typeof window !== "undefined" && window.location.protocol === "chrome-extension:";
 
 const C = {
   signal: "#c2f25f",
@@ -577,6 +579,10 @@ function App() {
         collateralPolicy: "proportional",
         ...(overrides || {}),
       });
+      if (overrides && IN_EXTENSION && Object.keys(overrides).length === 0) {
+        tell(`Following your tab: live ${VENUE_NAMES[venue]} ${symbol}-PERP. Enter your own size, entry and collateral to rehearse your position.`);
+        return;
+      }
       if (overrides) {
         tell(`Shared rehearsal opened on live ${VENUE_NAMES[venue]} ${symbol}-PERP data. The position and stress settings came from the link; review them before relying on the result.`);
         return;
@@ -1117,7 +1123,7 @@ function App() {
       </header>
 
       <main className="mx-auto max-w-[1360px] px-4 pb-10 sm:px-6 lg:px-8">
-        <section className="relative flex items-end justify-between gap-6 pb-5 pt-6 md:pb-6 md:pt-10">
+        <section className={cn("relative flex items-end justify-between gap-6 pb-5 pt-6 md:pb-6 md:pt-10", IN_EXTENSION && "hidden")}>
           <div className="rise max-w-2xl">
             <h1 className="text-[2.1rem] font-semibold leading-[1.02] tracking-[-0.04em] sm:text-6xl">
               Rehearse the exit<span className="text-signal">.</span>
@@ -1130,7 +1136,7 @@ function App() {
           <HeroWeft />
         </section>
         <nav
-          className="workspace-nav mb-4 flex flex-wrap items-center justify-between gap-2"
+          className={cn("workspace-nav mb-4 flex flex-wrap items-center justify-between gap-2", IN_EXTENSION && "pt-4")}
           aria-label="Workspace"
         >
             <div className="inline-flex rounded-xl border border-line bg-sunken p-1">
@@ -2109,6 +2115,11 @@ function App() {
           </div>
           <span className="font-mono">Read-only · No wallet signatures · {ENGINE_VERSION}</span>
           <span className="flex items-center gap-4">
+            {!IN_EXTENSION && (
+              <a className="text-xs text-muted underline-offset-4 hover:text-fg hover:underline" href="/exitweft-extension.zip" download>
+                Chrome extension
+              </a>
+            )}
             <Button variant="link" size="sm" className="h-auto text-xs" onClick={() => setModal("glossary")}>
               Glossary
             </Button>

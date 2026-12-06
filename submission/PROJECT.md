@@ -30,6 +30,9 @@ Measured on live public data on 5 Dec 2026, for hypothetical positions (not user
 - **Venue check:** recomputes the isolated liquidation price against the reported value, applies tick/lot rounding and published order bounds, and produces an unsigned IOC planning draft (never sent).
 - **Save, export and replay:** versioned receipts with SHA-256 integrity. Replays recompute with the pinned engine version.
 - **A plain-language glossary** for every term.
+- **Compare venues:** the same position rehearsed on Pacifica's and Phoenix's live books side by side, with the better fit marked.
+- **Shareable rehearsal links** that reopen a venue, market and scenario on live data. The scenario sits in the URL fragment, which is never sent to a server, and no address is included.
+- **Chrome side-panel extension** that follows your Phoenix or Pacifica tab and opens a live rehearsal for that market. It reads only the tab address and signs nothing. Downloadable from the site; Chrome Web Store listing pending.
 - **A sticky jump bar** goes straight to the verdict, stress controls, order book, largest slice, Exit guard, collateral check and venue check.
 
 Nothing is signed or submitted. Fixtures, controlled test responses and live public data are labelled distinctly.
@@ -52,6 +55,7 @@ The project was started during the event (first commit 4 Dec 2026). Everything i
 - the largest fully-filling slice, the per-order-maximum guidance and the breaking point;
 - the Exit guard (live capacity, history, reports, breaking-point and dip alerts, notifications);
 - the onchain Solana collateral check;
+- the venue comparison, shareable links and the Chrome side-panel extension;
 - replay compatibility, tests (unit, browser, venue, live and accessibility) and documentation.
 
 Third-party components, including an MIT-licensed WebGL background by johnmamanao (21st.dev), are acknowledged in THIRD_PARTY.md.

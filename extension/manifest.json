@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Exitweft: perp exit rehearsal",
+  "short_name": "Exitweft",
+  "version": "0.1.0",
+  "description": "Rehearse your perp exit beside Phoenix and Pacifica: live book coverage, largest clean order and breaking point. Read-only.",
+  "icons": { "16": "app-icon.png", "48": "app-icon.png", "128": "app-icon.png" },
+  "action": { "default_title": "Open Exitweft", "default_icon": "app-icon.png" },
+  "side_panel": { "default_path": "index.html" },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["sidePanel"],
+  "host_permissions": [
+    "https://phoenix.trade/*",
+    "https://www.phoenix.trade/*",
+    "https://app.pacifica.fi/*",
+    "https://pacifica.fi/*",
+    "https://perp-api.phoenix.trade/*",
+    "https://api.pacifica.fi/*",
+    "https://solana-rpc.publicnode.com/*",
+    "https://api.mainnet-beta.solana.com/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' https://api.pacifica.fi wss://ws.pacifica.fi https://perp-api.phoenix.trade wss://perp-api.phoenix.trade https://solana-rpc.publicnode.com https://api.mainnet-beta.solana.com"
+  }
+}

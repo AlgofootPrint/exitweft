@@ -42,6 +42,18 @@ npm run preview
 - Inspect the published order bounds. A copyable unsigned IOC draft contains planning fields only, with no account, signature or submission request. It is hypothetical intent, including any partial-fill outcome; other venue rules can still prevent acceptance or execution.
 - Save locally or export JSON, then import it to verify integrity and recompute. Version 2 receipts include the venue data and assumptions. Version 1 receipts retain their pinned original model and remain historical replays.
 
+## Browser extension (Chrome side panel)
+
+Exitweft also runs as a Chrome side panel beside Phoenix or Pacifica. It follows your tab: open a market such as `phoenix.trade/markets/SOL` and the panel opens a live rehearsal for that venue and market. It reads only the tab's address, never page content, and it signs nothing.
+
+Install (developer mode, until it is listed in the Chrome Web Store):
+1. Download [exitweft-extension.zip](https://exitweft.vercel.app/exitweft-extension.zip) and unzip it.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and select the unzipped folder.
+4. Pin Exitweft, then click its icon on a Phoenix or Pacifica market page.
+
+Build it yourself with `npm run build:extension` (outputs `extension-build/` and `public/exitweft-extension.zip`). `npm run test:extension` loads it in Chromium and checks the panel, the onchain verification and tab following.
+
 ## Data and model
 
 Market refresh validates the public book, market specifications and mark/funding prices together. Imported accounts also supply their actual taker fee. A missing required response cannot become a partially upgraded snapshot. Live data expires after 30 seconds for new reports/drafts, and book/mark timestamps must be within 5 seconds. Requests omit credentials and bypass browser cache.

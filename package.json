@@ -13,7 +13,9 @@
     "test:capacity-browser": "node tests/capacity-browser.mjs",
     "test:accessibility": "node tests/accessibility.mjs",
     "test:live": "node tests/live.mjs",
-    "check:release": "node scripts/check-release.mjs"
+    "check:release": "node scripts/check-release.mjs",
+    "build:extension": "vite build --base ./ --outDir extension-build --emptyOutDir && node scripts/pack-extension.mjs",
+    "test:extension": "node tests/extension.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.0",
