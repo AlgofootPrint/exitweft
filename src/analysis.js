@@ -45,9 +45,3 @@ export function breakingPoint(input, book, version) {
   }
   return { pct: Math.round(hi * 10) / 10 };
 }
-
-// Maintenance ratio (%) from venue rules: share of initial margin / max leverage.
-const venueMaintenancePct = (v) => ((v.maintenanceFactor ?? 0.5) * 100) / v.maxLeverage;
-const fetchVenueBook = (exchange, symbol, account) =>
-  exchange === "phoenix" ? fetchPhoenixBook(symbol) : fetchBook(symbol, undefined, account);
-

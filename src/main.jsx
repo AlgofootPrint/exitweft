@@ -74,6 +74,11 @@ const niceStep = (x) => {
   const f = x / p;
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
 };
+// Maintenance ratio (%) from venue rules: share of initial margin / max leverage.
+const venueMaintenancePct = (v) => ((v.maintenanceFactor ?? 0.5) * 100) / v.maxLeverage;
+const fetchVenueBook = (exchange, symbol, account) =>
+  exchange === "phoenix" ? fetchPhoenixBook(symbol) : fetchBook(symbol, undefined, account);
+
 const kfmt = (n) => (Math.abs(n) >= 1000 ? `${num(n / 1000, 1)}k` : num(n, 0));
 const storageKey = "exitweft.rehearsals.v1";
 

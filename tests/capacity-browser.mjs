@@ -69,6 +69,11 @@ try {
   check("Phoenix onchain book loads with its Solana slot and a verified market account", verified && /slot [0-9,]+/.test(await page.locator(".onchain-book").innerText()));
   check("Phoenix rehearsal runs end to end with Phoenix risk rates", (await page.locator(".venue-summary").innerText()).includes("Phoenix risk rates") && /[0-9]/.test(await page.getByTestId("coverage").innerText()));
   check("Phoenix lists its full market set (100+)", (await page.locator("select[aria-label=Market] option").count()) > 100);
+  await page.getByRole("tab", { name: "Compare venues" }).click();
+  await page.getByRole("button", { name: /on both venues|Compare again/ }).click();
+  const cards = await page.locator(".compare-card").first().waitFor({ timeout: 30_000 }).then(() => page.locator(".compare-card").count(), () => 0);
+  const grid = cards ? await page.locator(".compare-grid").innerText() : "";
+  check("venue comparison rehearses the same position on Pacifica and Phoenix live", cards === 2 && grid.includes("Pacifica") && grid.includes("Phoenix") && /Exit coverage/.test(grid));
   console.log(JSON.stringify({ passed: checks.length, checks, sampleCount: samples.length, finalCapacity: last.capacity.capacity }, null, 2));
 } finally {
   await context.close();
